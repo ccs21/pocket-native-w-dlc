@@ -72,6 +72,17 @@ public final class SecondScreen implements SurfaceHolder.Callback, View.OnTouchL
                 try {
                     presentation.show();
                     shown = presentation;
+                    // the second display's own bars too, its gesture line at
+                    // the bottom among them, as Game hides the first's: the
+                    // flags above alone leave it on Android 11 and later
+                    if (window != null) {
+                        window.setDecorFitsSystemWindows(false);
+                        android.view.WindowInsetsController bars = window.getInsetsController();
+                        if (bars != null) {
+                            bars.hide(android.view.WindowInsets.Type.systemBars());
+                            bars.setSystemBarsBehavior(android.view.WindowInsetsController.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE);
+                        }
+                    }
                 } catch (WindowManager.InvalidDisplayException error) {
                     Log.w("PocketNative", "could not show the second screen", error);
                 }
