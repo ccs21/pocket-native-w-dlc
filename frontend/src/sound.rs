@@ -239,11 +239,9 @@ impl Device for Alsa {
 }
 
 /// how much sound AAudio keeps queued, in seconds: a phone's scheduler
-/// holds a thread up longer than a handheld's, and much less ran the device
-/// dry, but a tenth of a second, with the device's own buffer on top, put
-/// the sound so far behind the picture that a rhythm game's notes were missed.
+/// holds a thread up longer than a handheld's, and less ran the device dry.
 #[cfg(target_os = "android")]
-const AAUDIO_TARGET: f64 = 0.05;
+const AAUDIO_TARGET: f64 = 0.1;
 
 /// the sound through AAudio at the device's own rate, which the title's is
 /// resampled to here: a stream at the title's rate would have the system
@@ -269,9 +267,9 @@ impl AAudio {
                 .format(AudioFormat::PCM_I16)
                 .channel_count(2)
                 .sharing_mode(AudioSharingMode::Shared)
-                // the low-latency path: with none, the device took the sound in
-                // bursts of a tenth of a second
-                .performance_mode(AudioPerformanceMode::LowLatency)
+                // not the low-latency path: on a Retroid Pocket Duo Lite it ran
+                // dry hundreds of times a second, and no sound was heard
+                .performance_mode(AudioPerformanceMode::None)
                 // room for twice the target at the usual 48 kHz
                 .buffer_capacity_in_frames((AAUDIO_TARGET * 2.0 * 48_000.0) as i32)
                 .open_stream()
