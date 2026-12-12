@@ -19,6 +19,8 @@
 
 pub use recomp_abi as abi;
 pub mod arm;
+#[cfg(feature = "apk")]
+pub mod apk;
 pub mod build;
 pub mod codegen;
 pub mod compile;

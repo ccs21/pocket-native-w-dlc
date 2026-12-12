@@ -15,9 +15,17 @@ path = "src/main.rs"
 host = ["recomp-abi/load"]
 # checking recompiled code against Zakuro's interpreter, which it fetches
 verify = ["host", "dep:zakuro-cpu"]
+# making a single game's APK on the PC, which the phone's own build has no use for
+apk = ["dep:sha2", "dep:p256", "dep:rand_core", "dep:crc32fast", "dep:flate2"]
+default = ["apk"]
 
 [dependencies]
 recomp-abi = { path = "abi", default-features = false }
 ruzstd = "0.8"
 aes = "0.8"
 zakuro-cpu = { workspace = true, optional = true }
+sha2 = { version = "0.10", optional = true }
+p256 = { version = "0.13", default-features = false, features = ["ecdsa", "pkcs8", "pem", "std"], optional = true }
+rand_core = { version = "0.6", features = ["getrandom"], optional = true }
+crc32fast = { version = "1", optional = true }
+flate2 = { version = "1", optional = true }
