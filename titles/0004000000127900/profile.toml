@@ -1,0 +1,7 @@
+name = "Super Robot Wars BX"
+
+# entering a battle crashed or went black in an Old 3DS's memory, with the
+# Korean patch at least; its New 3DS mode runs it through, found on a
+# Retroid Pocket Duo Lite
+[advanced]
+new3ds = true

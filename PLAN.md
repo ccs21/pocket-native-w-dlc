@@ -178,7 +178,8 @@ Pocket Native kit/
 ## Open issues (2026-12-12, tested on a Retroid Pocket Duo Lite, Adreno 610)
 
 - Super Robot Wars BX (0004000000127900, Korean patch, fine on Azahar to
-  the end): entering a battle, thread3 always branches from 0x0011DDFC to
+  the end): FIXED by its New 3DS mode, which its profile now turns on.
+  Before, entering a battle, thread3 always branches from 0x0011DDFC to
   0xAEBEDF04, other threads with pixel-like garbage after it; the software
   renderer and every GPU switch go black or crash too. The engine's writes
   traced (env.txt RUST_LOG gsp/fs trace) show nothing writing low memory but
