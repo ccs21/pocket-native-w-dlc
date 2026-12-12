@@ -1,6 +1,7 @@
 package io.github.pocketnative;
 
 import android.app.Activity;
+import android.app.ActivityManager;
 import android.content.Intent;
 import android.content.SharedPreferences;
 import android.content.pm.PackageInfo;
@@ -52,6 +53,29 @@ public final class SingleGame extends Activity {
         setContentView(layout);
 
         final File game = new File(getFilesDir(), "game");
+        // Reset: the game before is still ending in its process, which a
+        // game started now would land in and end with, so it waits for it
+        if (isReady(game) && getIntent().getBooleanExtra("again", false)) {
+            new Thread(new Runnable() {
+                @Override
+                public void run() {
+                    for (int tries = 0; tries < 60 && gameProcess() != 0; tries++) {
+                        try {
+                            Thread.sleep(50);
+                        } catch (InterruptedException ignored) {
+                            return;
+                        }
+                    }
+                    runOnUiThread(new Runnable() {
+                        @Override
+                        public void run() {
+                            play(game);
+                        }
+                    });
+                }
+            }).start();
+            return;
+        }
         if (isReady(game)) {
             play(game);
             return;
@@ -180,6 +204,20 @@ public final class SingleGame extends Activity {
                 throw new IOException("could not write " + window);
             }
         }
+    }
+
+    /** the game's own process, its id, or 0 when it has ended. */
+    private int gameProcess() {
+        String process = getPackageName() + ":game";
+        java.util.List<ActivityManager.RunningAppProcessInfo> running = getSystemService(ActivityManager.class).getRunningAppProcesses();
+        if (running != null) {
+            for (ActivityManager.RunningAppProcessInfo info : running) {
+                if (process.equals(info.processName)) {
+                    return info.pid;
+                }
+            }
+        }
+        return 0;
     }
 
     private void play(File game) {

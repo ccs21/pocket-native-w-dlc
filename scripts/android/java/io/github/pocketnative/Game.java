@@ -76,7 +76,7 @@ public final class Game extends NativeActivity {
                     // a single-game APK has no launcher: its own start plays
                     // the game again
                     if (getIntent().getBooleanExtra("single", false)) {
-                        startActivity(new Intent(Game.this, SingleGame.class));
+                        startActivity(new Intent(Game.this, SingleGame.class).putExtra("again", true));
                     } else {
                         startActivity(new Intent("io.github.pocketnative.PLAY").setClass(Game.this, Launcher.class)
                                 .putExtra("game", getIntent().getStringExtra("game")).putExtra("again", true));
