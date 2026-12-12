@@ -20,3 +20,4 @@ zakuro-gpu.workspace = true
 log.workspace = true
 android-activity = { version = "0.6.1", features = ["native-activity"] }
 jni = "0.21"
+libc = "0.2"

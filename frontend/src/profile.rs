@@ -14,6 +14,10 @@ pub struct Profile {
     /// the advanced settings the game needs, until the player changes them.
     #[serde(default)]
     pub advanced: Option<crate::settings::Advanced>,
+    /// the frame cap the game starts at, until the player changes it: a
+    /// rhythm game's at 60, as 30 shows its notes a frame late.
+    #[serde(default)]
+    pub frame_cap: Option<u32>,
 }
 
 /// an option the menu turns on and off.

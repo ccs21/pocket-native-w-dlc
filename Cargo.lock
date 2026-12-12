@@ -2685,6 +2685,7 @@ version = "0.6.6"
 dependencies = [
  "android-activity",
  "jni 0.21.1",
+ "libc",
  "log",
  "pocket-native",
  "recomp3ds",

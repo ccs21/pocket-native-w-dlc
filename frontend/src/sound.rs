@@ -29,6 +29,11 @@ trait Device {
     }
     /// stops while no sound comes, the game paused, or starts again.
     fn idle(&mut self, _idle: bool) {}
+    /// how long the newest frame written takes to be heard, in seconds,
+    /// where the device can say.
+    fn latency(&mut self) -> Option<f64> {
+        None
+    }
 }
 
 pub fn play(samples: mpsc::Receiver<Vec<[i16; 2]>>) {
@@ -68,9 +73,10 @@ pub fn play(samples: mpsc::Receiver<Vec<[i16; 2]>>) {
                 input.extend_from_slice(&more);
             }
             let behind = pacer.take(device.as_mut(), &input);
-            if since_log.elapsed() >= std::time::Duration::from_secs(30) {
+            if since_log.elapsed() >= std::time::Duration::from_secs(10) {
+                let heard = device.latency().map_or(String::new(), |latency| format!(", heard {:.0} ms after it is written", latency * 1000.0));
                 log::info!(
-                    "sound {:.0} ms behind, stretched {:.2} times (aiming at {:.2}), {} ms left out to catch up, {} underruns so far",
+                    "sound {:.0} ms behind{heard}, stretched {:.2} times (aiming at {:.2}), {} ms left out to catch up, {} underruns so far",
                     behind / AUDIO_SAMPLE_RATE * 1000.0,
                     pacer.applied,
                     pacer.ratio,
@@ -309,6 +315,18 @@ impl Device for AAudio {
 
     fn underruns(&self) -> i32 {
         self.stream.x_run_count()
+    }
+
+    fn latency(&mut self) -> Option<f64> {
+        let stamp = self.stream.timestamp(ndk::audio::Clockid::Monotonic).ok()?;
+        let mut now = libc::timespec { tv_sec: 0, tv_nsec: 0 };
+        // SAFETY: a plain clock read into a timespec that lives across it
+        unsafe { libc::clock_gettime(libc::CLOCK_MONOTONIC, &mut now) };
+        let now = now.tv_sec as i64 * 1_000_000_000 + now.tv_nsec as i64;
+        let rate = self.stream.sample_rate().max(1) as f64;
+        // the frames written past the one heard at the stamp, less the time
+        // gone since
+        Some((self.stream.frames_written() - stamp.frame_position) as f64 / rate - (now - stamp.time_nanoseconds) as f64 / 1e9)
     }
 
     fn idle(&mut self, idle: bool) {

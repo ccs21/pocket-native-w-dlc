@@ -69,6 +69,44 @@ fn key_code(key: Key) -> Option<u16> {
     })
 }
 
+/// how long presses took to reach the game, gathered between two reports.
+#[derive(Default)]
+pub struct Presses {
+    count: u32,
+    handed: std::time::Duration,
+    most_handed: std::time::Duration,
+    reached: std::time::Duration,
+    most_reached: std::time::Duration,
+}
+
+impl Presses {
+    /// a press the system handed over after handed, given to the game
+    /// reached after it was made.
+    pub fn add(&mut self, handed: std::time::Duration, reached: std::time::Duration) {
+        self.count += 1;
+        self.handed += handed;
+        self.reached += reached;
+        self.most_handed = self.most_handed.max(handed);
+        self.most_reached = self.most_reached.max(reached);
+    }
+
+    /// what the presses since the last report took, and a new start.
+    pub fn report(&mut self) -> Option<String> {
+        let taken = std::mem::take(self);
+        let ms = |time: std::time::Duration| time.as_secs_f64() * 1000.0;
+        (taken.count > 0).then(|| {
+            format!(
+                "{} presses: handed over by the system {:.0} ms after on average (at most {:.0}), given to the game {:.0} ms after (at most {:.0})",
+                taken.count,
+                ms(taken.handed) / taken.count as f64,
+                ms(taken.most_handed),
+                ms(taken.reached) / taken.count as f64,
+                ms(taken.most_reached)
+            )
+        })
+    }
+}
+
 /// a stick's travel, the most it reports.
 pub const STICK: f32 = 1800.0;
 
@@ -78,6 +116,10 @@ pub struct Pad {
     /// keys let go since the frontend last looked, which it takes as held
     /// once: a phone's back gesture comes down and up at once.
     pub let_go: HashSet<u16>,
+    /// when the keys pressed since the frontend last looked were pressed,
+    /// by the device's own clock, and how long the system took to hand them
+    /// over: what a press's way into the game is measured from.
+    pub pressed_at: Vec<(std::time::Instant, std::time::Duration)>,
     pub axes: [i32; 8],
     /// the fingers on the screen, each's id and where it is in the layout's
     /// size, from a handheld's touch screen, and those lifted since the

@@ -251,6 +251,16 @@ fn handle(event: &InputEvent, pad: &std::sync::Mutex<Pad>, size: (i32, i32)) -> 
             pad.pad_used |= !matches!(key.key_code(), Keycode::Back | Keycode::Menu);
             match key.action() {
                 KeyAction::Down => {
+                    if key.repeat_count() == 0 {
+                        // the press by the device's clock, nanoTime's, as
+                        // CLOCK_MONOTONIC is
+                        let mut now = libc::timespec { tv_sec: 0, tv_nsec: 0 };
+                        // SAFETY: a plain clock read into a timespec that lives across it
+                        unsafe { libc::clock_gettime(libc::CLOCK_MONOTONIC, &mut now) };
+                        let age = (now.tv_sec as i64 * 1_000_000_000 + now.tv_nsec as i64 - key.event_time()).clamp(0, 1_000_000_000);
+                        let age = Duration::from_nanos(age as u64);
+                        pad.pressed_at.push((std::time::Instant::now() - age, age));
+                    }
                     pad.keys.insert(code);
                 }
                 KeyAction::Up => {

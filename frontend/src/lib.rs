@@ -164,7 +164,7 @@ pub fn run(mut args: Vec<String>) {
     }
     // the layout this game was left in, over the one used last
     (settings.layout, settings.swapped) = (game.layout.unwrap_or(settings.layout), game.swapped.unwrap_or(settings.swapped));
-    settings.frame_cap = game.frame_cap.unwrap_or(settings.frame_cap);
+    settings.frame_cap = game.frame_cap.or(profile.frame_cap).unwrap_or(settings.frame_cap);
     // the menu's rotation over ZAKURO_PANEL_ROTATE, before the panel starts
     let rotate = match settings.rotation {
         Rotation::Auto => None,
@@ -326,12 +326,18 @@ pub fn run(mut args: Vec<String>) {
     let slow: Option<f64> = std::env::var("ZAKURO_SLOW_FRAMES").ok().and_then(|ms| ms.parse().ok());
     prepare_shaders(&mut system, &font, &settings, &pad);
     let hint = if probe.is_none() { hint::Hint::new(frame) } else { None };
+    let mut presses = input::Presses::default();
     loop {
         let began = Instant::now();
         let (mut keys, mut axes, fingers, second_touch, pad_used, osh_pb, motion) = {
             let mut pad = pad.lock().unwrap();
             let keys: HashSet<u16> = pad.keys.union(&pad.let_go).copied().collect();
             let fingers: Vec<(i32, f32, f32)> = pad.fingers.iter().chain(&pad.lifted).copied().collect();
+            // each press's way in: from the button to the system handing it
+            // over, and on to the frame the game is given it in
+            for (at, handed) in pad.pressed_at.drain(..) {
+                presses.add(handed, at.elapsed());
+            }
             pad.let_go.clear();
             pad.lifted.clear();
             (keys, pad.axes, fingers, pad.second_touch, pad.pad_used, pad.osh_pb, pad.motion)
@@ -679,6 +685,9 @@ pub fn run(mut args: Vec<String>) {
                 shown - counted_shown,
                 busy.report()
             );
+            if let Some(said) = presses.report() {
+                log::info!("{said}");
+            }
             (counted_transfers, counted_top, counted_bottom, counted_shown) = (transfers, top, bottom, shown);
             (counted, rendered, since) = (0, 0, Instant::now());
             logs += 1;
