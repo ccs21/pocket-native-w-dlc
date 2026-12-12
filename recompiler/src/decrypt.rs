@@ -330,7 +330,17 @@ pub fn decrypt(input: &Path, output: &Path, keys: Option<&Keys>) -> Result<(), S
 /// level-3 image. Each content is decrypted to a file beside its RomFS first,
 /// which goes again whether or not that works. Returns the title id.
 pub fn unpack_dlc(input: &Path, out: &Path, keys: Option<&Keys>) -> Result<u64, String> {
-    let io = |e: std::io::Error| format!("unpacking the DLC, {e}");
+    unpack_title(input, out, keys, 0x0004_008C, "DLC")
+}
+
+/// a system archive's .cia, as a shared font comes installed over the
+/// console's, unpacked as unpack_dlc does DLC: out/<title id>/<index>.romfs.
+pub fn unpack_archive(input: &Path, out: &Path, keys: Option<&Keys>) -> Result<u64, String> {
+    unpack_title(input, out, keys, 0x0004_009B, "a system archive")
+}
+
+fn unpack_title(input: &Path, out: &Path, keys: Option<&Keys>, high: u64, what: &str) -> Result<u64, String> {
+    let io = |e: std::io::Error| format!("unpacking the .cia, {e}");
     let mut src = File::open(input).map_err(|e| format!("{}, {e}", input.display()))?;
     let mut header = [0u8; 0x2040];
     src.read_at(0, &mut header).map_err(|_| format!("{} is not a .cia", input.display()))?;
@@ -349,8 +359,8 @@ pub fn unpack_dlc(input: &Path, out: &Path, keys: Option<&Keys>) -> Result<u64, 
     let (ticket, tmd) = (read(ticket_at, ticket_size)?, read(tmd_at, tmd_size)?);
     let at = body(&tmd)?;
     let title_id = tmd.get(at + 0x4C..at + 0x54).map(|id| u64::from_be_bytes(id.try_into().unwrap())).ok_or("the TMD is cut short")?;
-    if title_id >> 32 != 0x0004_008C {
-        return Err(format!("{} is not DLC (title {title_id:016X})", input.display()));
+    if title_id >> 32 != high {
+        return Err(format!("{} is not {what} (title {title_id:016X})", input.display()));
     }
     let dir = out.join(format!("{title_id:016X}"));
     let _ = std::fs::remove_dir_all(&dir);
@@ -383,7 +393,7 @@ pub fn unpack_dlc(input: &Path, out: &Path, keys: Option<&Keys>) -> Result<u64, 
             romfs_of(&mut decrypted, &dir.join(format!("{index:04X}.romfs")))
         })();
         let _ = std::fs::remove_file(&ncch_file);
-        result.map_err(|e| format!("DLC {title_id:016X} content {index}: {e}"))?;
+        result.map_err(|e| format!("{title_id:016X} content {index}: {e}"))?;
         offset += align(size);
     }
     Ok(title_id)
@@ -416,6 +426,21 @@ fn romfs_of(ncch: &mut File, out: &Path) -> Result<(), String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// a real DLC .cia, PN_DLC_TEST naming it, unpacked: every content of
+    /// its TMD the .cia holds comes out as a RomFS.
+    #[test]
+    fn a_real_dlc_unpacks() {
+        let Some(cia) = std::env::var_os("PN_DLC_TEST").map(std::path::PathBuf::from) else { return };
+        let out = std::env::temp_dir().join(format!("pn-dlc-real-{}", std::process::id()));
+        let title = unpack_dlc(&cia, &out, None).unwrap();
+        let dir = out.join(format!("{title:016X}"));
+        let romfs: Vec<_> = std::fs::read_dir(&dir).unwrap().flatten().filter(|entry| entry.path().extension().is_some_and(|e| e == "romfs")).collect();
+        eprintln!("{title:016X}: {} RomFS", romfs.len());
+        assert!(!romfs.is_empty());
+        assert!(!std::fs::read_dir(&dir).unwrap().flatten().any(|entry| entry.path().to_string_lossy().ends_with(".tmp")));
+        std::fs::remove_dir_all(&out).unwrap();
+    }
 
     /// an NCCH, not encrypted, whose RomFS's level 3 is data.
     fn dlc_content(data: &[u8]) -> Vec<u8> {

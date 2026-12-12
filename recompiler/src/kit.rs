@@ -264,18 +264,10 @@ pub fn finish(kit: &Kit, prepared: &Prepared, events: &(dyn Fn(Event) + Sync)) -
     stripped(&prepared.library, &games.join("title.so"))?;
     match kit.shared_font {
         Some(own) => {
-            let data = std::fs::read(own).map_err(|e| at(own, e))?;
             say(format!("== the shared font from {}", own.display()));
             let target = sysdata.join("shared_font.bin");
-            if data.starts_with(b"CFNT") {
-                // the font itself, a .bcfnt: put in a dump's shape, as the
-                // open one is
-                std::fs::write(&target, font_as_dump(data)).map_err(|e| at(&target, e))?;
-            } else if data.len() > 0x84 && matches!(&data[0x80..0x84], b"CFNT" | b"CFNU") {
-                copy(own, &target)?;
-            } else {
-                return Err(format!("{} is not a shared font (.bcfnt or shared_font.bin)", own.display()));
-            }
+            let font = own_font(own, kit.work, keys.as_ref())?;
+            std::fs::write(&target, font).map_err(|e| at(&target, e))?;
         }
         None => copy(&font, &sysdata.join("shared_font.bin"))?,
     }
@@ -674,6 +666,43 @@ fn shared_font(archive_header: &[u8]) -> Result<Vec<u8>, String> {
     Ok(font_as_dump(font))
 }
 
+/// the user's own shared font as the engine takes it, from whatever it came
+/// in: a dump (shared_font.bin), the font itself (.bcfnt), the font's system
+/// archive as a .cia installed over the console's, or that archive's RomFS.
+fn own_font(file: &Path, work: &Path, keys: Option<&decrypt::Keys>) -> Result<Vec<u8>, String> {
+    let at = |path: &Path, error: std::io::Error| format!("{}, {error}", path.display());
+    let data = std::fs::read(file).map_err(|e| at(file, e))?;
+    if data.starts_with(b"CFNT") {
+        return Ok(font_as_dump(data));
+    }
+    if data.len() > 0x84 && matches!(&data[0x80..0x84], b"CFNT" | b"CFNU") {
+        return Ok(data);
+    }
+    let romfs = if data.get(..4) == Some(&0x2020u32.to_le_bytes()[..]) {
+        // its RomFS unpacked in the work folder, then taken away
+        let dir = work.join("font-cia");
+        let _ = std::fs::remove_dir_all(&dir);
+        let unpacked = decrypt::unpack_archive(file, &dir, keys).and_then(|title| {
+            let folder = dir.join(format!("{title:016X}"));
+            std::fs::read(folder.join("0000.romfs")).map_err(|e| at(&folder, e))
+        });
+        let _ = std::fs::remove_dir_all(&dir);
+        unpacked?
+    } else {
+        data
+    };
+    let files = romfs_files(&romfs);
+    let (name, font) = files
+        .iter()
+        .find(|(name, _)| name.starts_with("cbf_") && (name.ends_with(".bcfnt") || name.ends_with(".bcfnt.lz")))
+        .ok_or_else(|| format!("{} is not a shared font (.bcfnt, shared_font.bin, or the font's .cia or .romfs)", file.display()))?;
+    let font = if name.ends_with(".lz") { lz11(font).ok_or_else(|| format!("{name} in {} is not LZ11", file.display()))? } else { font.to_vec() };
+    if !font.starts_with(b"CFNT") {
+        return Err(format!("{name} in {} is not a BCFNT", file.display()));
+    }
+    Ok(font_as_dump(font))
+}
+
 /// a BCFNT as the engine takes a shared font: the system's 0x80 byte header
 /// before it, the font's pointers still counting from its own start.
 fn font_as_dump(mut font: Vec<u8>) -> Vec<u8> {
@@ -804,6 +833,21 @@ mod tests {
         let kit = Kit { rom: none, out: none, kit: none, work: none, precache: false, keys: None, game_only: true, dlc: &[], played: None, shared_font: None, #[cfg(feature = "apk")] apk: None, fetch: Some(&fetch) };
         assert_eq!(kit.get(FONT_URL).unwrap(), b"font");
         assert_eq!(asked.lock().unwrap()[1], "https://cdn.jsdelivr.net/gh/azahar-emu/azahar@c9e1e946a0b5d30a58ae14dee83c1f203a49622d/externals/open_source_archives/include/shared_font.app.romfs.h");
+    }
+
+    /// a real font file, PN_FONT_TEST naming it, comes out as a dump with
+    /// Hangul in it.
+    #[test]
+    fn a_real_font_is_taken() {
+        let Some(file) = std::env::var_os("PN_FONT_TEST").map(PathBuf::from) else { return };
+        let work = std::env::temp_dir().join(format!("pn-font-{}", std::process::id()));
+        std::fs::create_dir_all(&work).unwrap();
+        let font = own_font(&file, &work, None).unwrap();
+        assert_eq!(&font[0x80..0x84], b"CFNU");
+        // the UTF-16 code of 가 somewhere in a CMAP
+        assert!(font.windows(2).any(|pair| pair == [0x00, 0xAC]));
+        assert!(!work.join("font-cia").exists());
+        std::fs::remove_dir_all(&work).unwrap();
     }
 
     #[test]

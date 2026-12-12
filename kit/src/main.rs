@@ -57,10 +57,13 @@ struct Saved {
     fonts: std::collections::BTreeMap<u64, PathBuf>,
 }
 
-/// whether the file is a shared font: a dump (shared_font.bin) or the font
-/// itself (.bcfnt).
+/// whether the file is a shared font: a dump (shared_font.bin), the font
+/// itself (.bcfnt), or its system archive (.cia, .romfs).
 fn is_font(file: &Path) -> bool {
-    std::fs::read(file).is_ok_and(|data| data.starts_with(b"CFNT") || (data.len() > 0x84 && matches!(&data[0x80..0x84], b"CFNT" | b"CFNU")))
+    // the font's .cia or RomFS too, the build taking the font out of it
+    std::fs::read(file).is_ok_and(|data| {
+        data.starts_with(b"CFNT") || (data.len() > 0x84 && matches!(&data[0x80..0x84], b"CFNT" | b"CFNU")) || data.starts_with(&0x2020u32.to_le_bytes()) || data.starts_with(&0x28u32.to_le_bytes())
+    })
 }
 
 impl Saved {
@@ -119,7 +122,7 @@ impl Saved {
     }
 }
 
-const NOT_A_FONT: &str = "공용 폰트 파일이 아닙니다: .bcfnt 폰트나, 3DS·Citra·Azahar에서 덤프한 shared_font.bin을 골라 주세요. / Not a shared font (.bcfnt or shared_font.bin).";
+const NOT_A_FONT: &str = "공용 폰트 파일이 아닙니다: .bcfnt, shared_font.bin, 폰트 .cia나 .romfs를 골라 주세요. / Not a shared font (.bcfnt, shared_font.bin, or the font .cia or .romfs).";
 
 /// what a file dialog was opened for, and what it gave.
 enum Picked {
@@ -461,7 +464,7 @@ impl eframe::App for App {
                 }
             });
             ui.horizontal(|ui| {
-                let hint = "기본 공용 폰트에는 한글이 없어서 한국판 게임이나 한글패치 게임의 글자가 ????로 나올 수 있습니다. 한글이 든 공용 폰트(.bcfnt 또는 shared_font.bin)를 고르세요.\nThe built-in shared font has no Hangul: pick a shared_font.bin dumped from a Korean 3DS, or from Citra/Azahar's sysdata, for Korean games and patches.";
+                let hint = "기본 공용 폰트에는 한글이 없어서 한국판 게임이나 한글패치 게임의 글자가 ????로 나올 수 있습니다. 한글이 든 공용 폰트(.bcfnt, shared_font.bin, 폰트 .cia나 .romfs)를 고르세요.\nThe built-in shared font has no Hangul: pick a shared_font.bin dumped from a Korean 3DS, or from Citra/Azahar's sysdata, for Korean games and patches.";
                 ui.label("Shared font / 공용 폰트").on_hover_text(hint);
                 let mut clear = false;
                 match &self.saved.font {
@@ -474,7 +477,7 @@ impl eframe::App for App {
                     }
                 };
                 if ui.add_enabled(idle, egui::Button::new("Choose…")).on_hover_text(hint).clicked() {
-                    self.pick(&ctx, || rfd::FileDialog::new().add_filter("shared font (.bcfnt, .bin)", &["bcfnt", "bin"]).pick_file().map(Picked::Font));
+                    self.pick(&ctx, || rfd::FileDialog::new().add_filter("shared font (.bcfnt, .bin, .cia, .romfs)", &["bcfnt", "bin", "cia", "romfs"]).pick_file().map(Picked::Font));
                 }
                 if clear {
                     self.saved.font = None;
@@ -640,7 +643,7 @@ impl eframe::App for App {
                 self.saved.store(&self.kit);
             }
             if let Some(id) = font_for {
-                self.pick(&ctx, move || rfd::FileDialog::new().add_filter("shared font (.bcfnt, .bin)", &["bcfnt", "bin"]).pick_file().map(|file| Picked::GameFont(id, file)));
+                self.pick(&ctx, move || rfd::FileDialog::new().add_filter("shared font (.bcfnt, .bin, .cia, .romfs)", &["bcfnt", "bin", "cia", "romfs"]).pick_file().map(|file| Picked::GameFont(id, file)));
             }
             if let Some(index) = played_for {
                 self.pick(&ctx, move || rfd::FileDialog::new().add_filter("shaders.txt", &["txt"]).pick_file().map(|file| Picked::Played(index, file)));
