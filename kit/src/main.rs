@@ -612,6 +612,7 @@ fn korean_font(ctx: &egui::Context) {
             "/usr/share/fonts/truetype/nanum/NanumGothic.ttf",
             "/usr/share/fonts/nanum/NanumGothic.ttf",
             "/usr/share/fonts/truetype/unfonts-core/UnDotum.ttf",
+            "/usr/share/fonts/truetype/wqy/wqy-zenhei.ttc",
         ]
     };
     let windows_fonts = std::env::var_os("WINDIR").map(|dir| PathBuf::from(dir).join("Fonts").join("malgun.ttf"));
