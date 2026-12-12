@@ -69,5 +69,10 @@ jobs:
           else
               tag="v$(sed -n 's/^version = "\(.*\)"$/\1/p' Cargo.toml | head -1)" extra=(--target "$GITHUB_SHA")
           fi
-          gh release view "$tag" >/dev/null 2>&1 || gh release create "$tag" --title "$tag" --notes "Pocket Native kit with DLC and single-game APKs. See README.md." "${extra[@]}"
+          title="Pocket Native DLC & APK kit $tag"
+          if gh release view "$tag" >/dev/null 2>&1; then
+              gh release edit "$tag" --title "$title" --notes-file RELEASE_NOTES.md
+          else
+              gh release create "$tag" --title "$title" --notes-file RELEASE_NOTES.md "${extra[@]}"
+          fi
           gh release upload "$tag" --clobber release/pocket-native-kit release/pocket-native-kit.exe release/pocket-native-bin-*-linux.tar.gz release/pocket-native-bin-*-windows.zip release/README.md template/single-game.apk
