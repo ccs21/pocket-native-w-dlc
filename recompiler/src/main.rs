@@ -25,7 +25,7 @@ usage, 3dsrecomp analyze <rom>
        3dsrecomp shaders <rom> [<dir> [precache [<title list> [<other titles' lists>...]]]]
        3dsrecomp learn <rom> <a run's shaders.txt> <title list>
        3dsrecomp decrypt <.cia or .3ds> <out.3ds> [--keys <aes_keys.txt>]
-       3dsrecomp kit <rom> <out> [--kit <dir>] [--work <dir>] [--keys <aes_keys.txt>] [--precache] [--game-only] [--dlc <dlc.cia>]... [--prepare | --finish]
+       3dsrecomp kit <rom> <out> [--kit <dir>] [--work <dir>] [--keys <aes_keys.txt>] [--precache] [--game-only] [--dlc <dlc.cia>]... [--apk <folder> [--apk-name <name>] [--apk-template <apk>] [--signing <dir>]] [--prepare | --finish]
 
 build without a dir works in the cache and installs the library where
 Zakuro finds it on its own. shaders with precache also lists the shaders
@@ -57,6 +57,13 @@ struct Options {
     keys: Option<PathBuf>,
     /// the game's DLC .cia files, for kit, each with its own --dlc.
     dlc: Vec<PathBuf>,
+    /// for kit, the folder a single game's APK goes in, in place of the
+    /// card's folder, its name under the icon, and where the template and
+    /// the signing key are when not in the kit's own folder.
+    apk: Option<PathBuf>,
+    apk_name: Option<String>,
+    apk_template: Option<PathBuf>,
+    signing: Option<PathBuf>,
 }
 
 fn main() {
@@ -82,6 +89,10 @@ fn main() {
             "--finish" => options.step = Some("finish"),
             "--keys" => options.keys = Some(value().into()),
             "--dlc" => options.dlc.push(value().into()),
+            "--apk" => options.apk = Some(value().into()),
+            "--apk-name" => options.apk_name = Some(value()),
+            "--apk-template" => options.apk_template = Some(value().into()),
+            "--signing" => options.signing = Some(value().into()),
             other if other.starts_with("--") => {
                 eprintln!("unknown option {other}\n{USAGE}");
                 exit(2);
@@ -108,7 +119,15 @@ fn main() {
         ["kit", rom, out] => {
             let kit_dir = options.kit.unwrap_or_else(|| PathBuf::from("."));
             let work = options.work.unwrap_or_else(|| build::cache_dir(0).with_file_name("kit"));
-            let kit = kit::Kit { rom: Path::new(rom), out: Path::new(out), kit: &kit_dir, work: &work, precache: options.precache, keys: options.keys.as_deref(), game_only: options.game_only, dlc: &options.dlc, fetch: None };
+            let kit = kit::Kit { rom: Path::new(rom), out: Path::new(out), kit: &kit_dir, work: &work, precache: options.precache, keys: options.keys.as_deref(), game_only: options.game_only, dlc: &options.dlc,
+                #[cfg(feature = "apk")]
+                apk: options.apk.clone().map(|folder| kit::ApkOut {
+                    template: options.apk_template.clone().unwrap_or_else(|| kit_dir.join("template").join("single-game.apk")),
+                    folder,
+                    name: options.apk_name.clone(),
+                    signing: options.signing.clone().unwrap_or_else(|| kit_dir.join("signing")),
+                }),
+                fetch: None };
             let done = match options.step {
                 Some("prepare") => kit::prepare(&kit, &print_event).and_then(|prepared| write_plan(&prepared, &work)),
                 Some(_) => kit::Prepared::load(&work).and_then(|prepared| kit::finish(&kit, &prepared, &print_event)),

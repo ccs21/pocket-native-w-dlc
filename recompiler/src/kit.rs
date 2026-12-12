@@ -13,6 +13,31 @@ use crate::decrypt::{self, Keys};
 const FONT_URL: &str = "https://raw.githubusercontent.com/azahar-emu/azahar/c9e1e946a0b5d30a58ae14dee83c1f203a49622d/externals/open_source_archives/include/shared_font.app.romfs.h";
 const MII_URL: &str = "https://raw.githubusercontent.com/azahar-emu/azahar/c9e1e946a0b5d30a58ae14dee83c1f203a49622d/externals/open_source_archives/include/mii.app.romfs.h";
 
+/// where a game's APK goes, and what it's made from.
+#[cfg(feature = "apk")]
+pub struct ApkOut {
+    /// the release's single-game template, scripts/android/make_template.sh's.
+    pub template: PathBuf,
+    /// the folder the APK goes in.
+    pub folder: PathBuf,
+    /// the name under its icon, the game's own when none.
+    pub name: Option<String>,
+    /// where the user's signing key is kept.
+    pub signing: PathBuf,
+}
+
+impl Kit<'_> {
+    #[cfg(feature = "apk")]
+    fn apk(&self) -> Option<&ApkOut> {
+        self.apk.as_ref()
+    }
+
+    #[cfg(not(feature = "apk"))]
+    fn apk(&self) -> Option<&()> {
+        None
+    }
+}
+
 pub struct Kit<'a> {
     pub rom: &'a Path,
     /// the folder the card's "Pocket Native" folder goes in.
@@ -32,6 +57,9 @@ pub struct Kit<'a> {
     /// the game's add-on content, DLC .cia files, unpacked into the game's
     /// dlc folder for the engine (engine/core/src/services/dlc.rs).
     pub dlc: &'a [PathBuf],
+    /// a single game's APK to make, in place of the card's folder.
+    #[cfg(feature = "apk")]
+    pub apk: Option<ApkOut>,
     /// how to download a file, where curl isn't there to: an app's or a
     /// page's own way.
     pub fetch: Option<&'a (dyn Fn(&str) -> Result<Vec<u8>, String> + Sync)>,
@@ -159,7 +187,11 @@ pub fn finish(kit: &Kit, prepared: &Prepared, events: &(dyn Fn(Event) + Sync)) -
     let say = |text: String| events(Event::Note(text));
     let (game, id) = (&prepared.game, &prepared.id);
     let keys = kit.keys.map(decrypt::load_keys).transpose()?;
-    let top = kit.out.join("Pocket Native");
+    // an APK's game is put together in the work folder, and goes into it
+    let top = if kit.apk().is_some() { kit.work.join("apk-stage") } else { kit.out.join("Pocket Native") };
+    if kit.apk().is_some() {
+        let _ = std::fs::remove_dir_all(&top);
+    }
     let pn = top.join("pocket-native");
     let games = pn.join("games").join(id);
 
@@ -208,7 +240,7 @@ pub fn finish(kit: &Kit, prepared: &Prepared, events: &(dyn Fn(Event) + Sync)) -
     say("== putting Pocket Native together".to_owned());
     let sysdata = games.join("sysdata");
     std::fs::create_dir_all(&sysdata).map_err(|e| at(&sysdata, e))?;
-    if !kit.game_only {
+    if !kit.game_only && kit.apk().is_none() {
         copy(&kit.kit.join("bin").join("aarch64").join("pocket-native"), &pn.join("pocket-native"))?;
         let titles = pn.join("titles");
         let _ = std::fs::remove_dir_all(&titles);
@@ -225,19 +257,21 @@ pub fn finish(kit: &Kit, prepared: &Prepared, events: &(dyn Fn(Event) + Sync)) -
     copy(&font, &sysdata.join("shared_font.bin"))?;
     mii_parts_everywhere(kit, keys.as_ref(), &prepared.dir, &pn, &say)?;
 
-    // the handheld's ports list shows the game by its launcher beside
-    // Pocket Native, named as the game, which FAT cards and Windows take
-    let name = std::fs::read_to_string(kit.kit.join("titles").join(id).join("profile.toml"))
-        .ok()
-        .and_then(|profile| profile.lines().find_map(|line| line.strip_prefix("name = \"")?.strip_suffix('"').map(str::to_owned)))
-        .unwrap_or_else(|| id.clone());
-    let named: String = name.replace(": ", " - ").chars().filter(|c| !"\\/:*?\"<>|".contains(*c)).collect();
-    let launcher = top.join(format!("{named}.sh"));
-    std::fs::write(&launcher, format!("#!/bin/bash\nexec \"$(dirname \"$0\")/pocket-native/run.sh\" {id}\n")).map_err(|e| at(&launcher, e))?;
-    #[cfg(unix)]
-    {
-        use std::os::unix::fs::PermissionsExt;
-        let _ = std::fs::set_permissions(&launcher, std::fs::Permissions::from_mode(0o755));
+    if kit.apk().is_none() {
+        // the handheld's ports list shows the game by its launcher beside
+        // Pocket Native, named as the game, which FAT cards and Windows take
+        let name = std::fs::read_to_string(kit.kit.join("titles").join(id).join("profile.toml"))
+            .ok()
+            .and_then(|profile| profile.lines().find_map(|line| line.strip_prefix("name = \"")?.strip_suffix('"').map(str::to_owned)))
+            .unwrap_or_else(|| id.clone());
+        let named: String = name.replace(": ", " - ").chars().filter(|c| !"\\/:*?\"<>|".contains(*c)).collect();
+        let launcher = top.join(format!("{named}.sh"));
+        std::fs::write(&launcher, format!("#!/bin/bash\nexec \"$(dirname \"$0\")/pocket-native/run.sh\" {id}\n")).map_err(|e| at(&launcher, e))?;
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            let _ = std::fs::set_permissions(&launcher, std::fs::Permissions::from_mode(0o755));
+        }
     }
 
     say("== copying the game".to_owned());
@@ -269,7 +303,110 @@ pub fn finish(kit: &Kit, prepared: &Prepared, events: &(dyn Fn(Event) + Sync)) -
         }
     }
     let _ = std::fs::remove_dir_all(kit.work.join("zig-cache"));
+    #[cfg(feature = "apk")]
+    if let Some(apk) = &kit.apk {
+        let made = make_apk(kit, apk, id, &games, &say);
+        let _ = std::fs::remove_dir_all(&top);
+        made?;
+    }
     Ok(())
+}
+
+/// the game put together in folder, made into its APK.
+#[cfg(feature = "apk")]
+fn make_apk(kit: &Kit, apk: &ApkOut, id: &str, folder: &Path, say: &dyn Fn(String)) -> Result<(), String> {
+    use crate::apk::{self, Source};
+    say("== making the APK".to_owned());
+    let title_id = u64::from_str_radix(id, 16).map_err(|_| format!("{id} is not a title id"))?;
+    let smdh = smdh(&folder.join("game.3ds"));
+    let label = apk.name.clone().filter(|name| !name.trim().is_empty()).or_else(|| smdh.as_ref().map(|(name, _)| name.clone())).unwrap_or_else(|| id.to_owned());
+    let mut files = vec![
+        ("lib/arm64-v8a/libgame.so".to_owned(), Source::File(folder.join("title.so"))),
+        ("assets/game/game.3ds".to_owned(), Source::File(folder.join("game.3ds"))),
+    ];
+    for part in ["sysdata", "dlc", "vertex"] {
+        add_tree(&folder.join(part), &format!("assets/game/{part}"), &mut files);
+    }
+    add_tree(&kit.kit.join("titles").join(id), &format!("assets/titles/{id}"), &mut files);
+    let out = apk.folder.join(format!("{}.apk", file_name(&label)));
+    apk::make(&apk::Apk { template: &apk.template, out: &out, package: apk::package_for(title_id), label: label.clone(), icon: smdh.map(|(_, icon)| icon), files, signing: &apk.signing })?;
+    say(format!("== APK: {}", out.display()));
+    Ok(())
+}
+
+/// every file under dir, as entries under name.
+#[cfg(feature = "apk")]
+fn add_tree(dir: &Path, name: &str, files: &mut Vec<(String, crate::apk::Source)>) {
+    let Ok(entries) = std::fs::read_dir(dir) else { return };
+    let mut entries: Vec<_> = entries.flatten().collect();
+    entries.sort_by_key(|entry| entry.file_name());
+    for entry in entries {
+        let path = entry.path();
+        let inner = format!("{name}/{}", entry.file_name().to_string_lossy());
+        if path.is_dir() {
+            add_tree(&path, &inner, files);
+        } else {
+            files.push((inner, crate::apk::Source::File(path)));
+        }
+    }
+}
+
+/// a name as a file name Windows takes: its forbidden characters gone, and
+/// no dot or space at its end.
+pub fn file_name(name: &str) -> String {
+    let named: String = name.replace(": ", " - ").replace('\n', " ").chars().filter(|c| !"\\/:*?\"<>|".contains(*c) && !c.is_control()).collect();
+    let named = named.trim().trim_end_matches('.').trim().to_owned();
+    if named.is_empty() { "game".to_owned() } else { named }
+}
+
+/// the game's name under its icon on the 3DS's home menu, in Korean, else
+/// Japanese, else English, else any, and its 48x48 icon as RGBA, from the
+/// icon file in a decrypted card image's first partition.
+pub fn smdh(game: &Path) -> Option<(String, Vec<u8>)> {
+    use std::io::{Read, Seek, SeekFrom};
+    let mut file = std::fs::File::open(game).ok()?;
+    let mut read = |at: u64, len: usize| -> Option<Vec<u8>> {
+        let mut data = vec![0u8; len];
+        file.seek(SeekFrom::Start(at)).ok()?;
+        file.read_exact(&mut data).ok()?;
+        Some(data)
+    };
+    let header = read(0, 0x200)?;
+    let partition = if &header[0x100..0x104] == b"NCSD" { u32::from_le_bytes(header[0x120..0x124].try_into().ok()?) as u64 * 0x200 } else { 0 };
+    let ncch = read(partition, 0x200)?;
+    if &ncch[0x100..0x104] != b"NCCH" {
+        return None;
+    }
+    let exefs = partition + u32::from_le_bytes(ncch[0x1A0..0x1A4].try_into().ok()?) as u64 * 0x200;
+    let table = read(exefs, 0xA0)?;
+    let (offset, size) = table.chunks_exact(16).find(|entry| entry.starts_with(b"icon\0"))
+        .map(|entry| (u32::from_le_bytes(entry[8..12].try_into().unwrap()), u32::from_le_bytes(entry[12..16].try_into().unwrap())))?;
+    if size < 0x36C0 {
+        return None;
+    }
+    let icon = read(exefs + 0x200 + offset as u64, 0x36C0)?;
+    if &icon[..4] != b"SMDH" {
+        return None;
+    }
+    let title = |language: usize| {
+        let short = &icon[0x8 + language * 0x200..0x8 + language * 0x200 + 0x80];
+        let units: Vec<u16> = short.chunks_exact(2).map(|c| u16::from_le_bytes([c[0], c[1]])).take_while(|&u| u != 0).collect();
+        let text = String::from_utf16_lossy(&units).replace('\n', " ");
+        Some(text.trim().to_owned()).filter(|text| !text.is_empty())
+    };
+    // Korean is the eighth of the sixteen, Japanese the first, English the second
+    let name = [7, 0, 1].into_iter().chain(0..16).find_map(title)?;
+    let mut rgba = vec![0u8; 48 * 48 * 4];
+    for (index, color) in icon[0x24C0..0x24C0 + 48 * 48 * 2].chunks_exact(2).enumerate() {
+        let color = u16::from_le_bytes([color[0], color[1]]);
+        let (tile, inside) = (index / 64, index % 64);
+        let x = (tile % 6) * 8 + (inside & 1 | (inside >> 1) & 2 | (inside >> 2) & 4);
+        let y = (tile / 6) * 8 + ((inside >> 1) & 1 | (inside >> 2) & 2 | (inside >> 3) & 4);
+        let at = (y * 48 + x) * 4;
+        let (r, g, b) = ((color >> 11) & 0x1F, (color >> 5) & 0x3F, color & 0x1F);
+        rgba[at..at + 4].copy_from_slice(&[(r << 3 | r >> 2) as u8, (g << 2 | g >> 4) as u8, (b << 3 | b >> 2) as u8, 255]);
+    }
+    Some((name, rgba))
 }
 
 /// the DLC given unpacked into dir, which holds only those afterwards: a
@@ -634,7 +771,7 @@ mod tests {
             if url.starts_with("https://cdn.jsdelivr.net/") { Ok(b"font".to_vec()) } else { Err("blocked".to_owned()) }
         };
         let none = Path::new("/nonexistent-pocket-native-test");
-        let kit = Kit { rom: none, out: none, kit: none, work: none, precache: false, keys: None, game_only: true, dlc: &[], fetch: Some(&fetch) };
+        let kit = Kit { rom: none, out: none, kit: none, work: none, precache: false, keys: None, game_only: true, dlc: &[], #[cfg(feature = "apk")] apk: None, fetch: Some(&fetch) };
         assert_eq!(kit.get(FONT_URL).unwrap(), b"font");
         assert_eq!(asked.lock().unwrap()[1], "https://cdn.jsdelivr.net/gh/azahar-emu/azahar@c9e1e946a0b5d30a58ae14dee83c1f203a49622d/externals/open_source_archives/include/shared_font.app.romfs.h");
     }
