@@ -34,6 +34,10 @@ trait Device {
     fn latency(&mut self) -> Option<f64> {
         None
     }
+    /// found unable to play here, for play to open the device another way.
+    fn failing(&self) -> bool {
+        false
+    }
 }
 
 pub fn play(samples: mpsc::Receiver<Vec<[i16; 2]>>) {
@@ -73,6 +77,12 @@ pub fn play(samples: mpsc::Receiver<Vec<[i16; 2]>>) {
                 input.extend_from_slice(&more);
             }
             let behind = pacer.take(device.as_mut(), &input);
+            if device.failing() {
+                if let Some(again) = open_again() {
+                    device = again;
+                    pacer = Pacer::new(device.target(), device.catch_up());
+                }
+            }
             if since_log.elapsed() >= std::time::Duration::from_secs(10) {
                 let heard = device.latency().map_or(String::new(), |latency| format!(", heard {:.0} ms after it is written", latency * 1000.0));
                 log::info!(
@@ -146,7 +156,18 @@ fn open() -> Option<Box<dyn Device>> {
 
 #[cfg(target_os = "android")]
 fn open() -> Option<Box<dyn Device>> {
-    AAudio::open().map(|aaudio| Box::new(aaudio) as Box<dyn Device>)
+    AAudio::open(true).map(|aaudio| Box::new(aaudio) as Box<dyn Device>)
+}
+
+/// the device opened the usual way, after the first way failed.
+#[cfg(target_os = "android")]
+fn open_again() -> Option<Box<dyn Device>> {
+    AAudio::open(false).map(|aaudio| Box::new(aaudio) as Box<dyn Device>)
+}
+
+#[cfg(not(target_os = "android"))]
+fn open_again() -> Option<Box<dyn Device>> {
+    None
 }
 
 /// the sound through ALSA's default device, from libasound when the system
@@ -240,8 +261,12 @@ impl Device for Alsa {
 
 /// how much sound AAudio keeps queued, in seconds: a phone's scheduler
 /// holds a thread up longer than a handheld's, and less ran the device dry.
+/// on the low-latency path, whose device takes the sound a few milliseconds
+/// at a time, less is queued, the sound that much nearer the picture.
 #[cfg(target_os = "android")]
 const AAUDIO_TARGET: f64 = 0.1;
+#[cfg(target_os = "android")]
+const AAUDIO_LOW_TARGET: f64 = 0.05;
 
 /// the sound through AAudio at the device's own rate, which the title's is
 /// resampled to here: a stream at the title's rate would have the system
@@ -249,27 +274,35 @@ const AAUDIO_TARGET: f64 = 0.1;
 #[cfg(target_os = "android")]
 struct AAudio {
     stream: ndk::audio::AudioStream,
+    /// whether the stream is on the low-latency path.
+    low: bool,
+    target: f64,
     /// the device's frames to one of the title's.
     step: f64,
     /// where the resampler is between the last frame and the next.
     at: f64,
     last: [f32; 2],
     out: Vec<[i16; 2]>,
+    /// when the times the device ran dry were last counted, and how many.
+    checked: (std::time::Instant, i32),
+    /// the low-latency path found running dry for good.
+    failing: bool,
 }
 
 #[cfg(target_os = "android")]
 impl AAudio {
-    fn open() -> Option<AAudio> {
+    fn open(low: bool) -> Option<AAudio> {
         use ndk::audio::{AudioDirection, AudioFormat, AudioPerformanceMode, AudioSharingMode, AudioStreamBuilder};
+        let target = if low { AAUDIO_LOW_TARGET } else { AAUDIO_TARGET };
         let opened = AudioStreamBuilder::new().and_then(|builder| {
             builder
                 .direction(AudioDirection::Output)
                 .format(AudioFormat::PCM_I16)
                 .channel_count(2)
                 .sharing_mode(AudioSharingMode::Shared)
-                // not the low-latency path: on a Retroid Pocket Duo Lite it ran
-                // dry hundreds of times a second, and no sound was heard
-                .performance_mode(AudioPerformanceMode::None)
+                // the usual path takes the sound in bursts of up to a tenth of
+                // a second, which a rhythm game's player hears late
+                .performance_mode(if low { AudioPerformanceMode::LowLatency } else { AudioPerformanceMode::None })
                 // room for twice the target at the usual 48 kHz
                 .buffer_capacity_in_frames((AAUDIO_TARGET * 2.0 * 48_000.0) as i32)
                 .open_stream()
@@ -286,7 +319,7 @@ impl AAudio {
         // the sound to fill it for ever
         let burst = stream.frames_per_burst().max(64);
         let rate = stream.sample_rate().max(1) as f64;
-        let wanted = ((AAUDIO_TARGET * 2.0 * rate) as u32).div_ceil(burst as u32).max(2) as i32 * burst;
+        let wanted = ((target * 2.0 * rate) as u32).div_ceil(burst as u32).max(2) as i32 * burst;
         // the size set comes back as an error from the ndk crate, which takes
         // any result but 0 for one, so it is read back instead
         let _ = stream.set_buffer_size_in_frames(wanted);
@@ -296,7 +329,8 @@ impl AAudio {
             return None;
         }
         log::info!("sound through AAudio at {rate} Hz, {burst} frames a burst, a buffer of {size} of {} frames, {:?}", stream.buffer_capacity_in_frames(), stream.performance_mode());
-        Some(AAudio { step: AUDIO_SAMPLE_RATE / rate as f64, stream, at: 0.0, last: [0.0; 2], out: Vec::new() })
+        let low = low && stream.performance_mode() == AudioPerformanceMode::LowLatency;
+        Some(AAudio { step: AUDIO_SAMPLE_RATE / rate, low, target, at: 0.0, last: [0.0; 2], out: Vec::new(), checked: (std::time::Instant::now(), stream.x_run_count()), failing: false, stream })
     }
 }
 
@@ -308,11 +342,15 @@ impl Device for AAudio {
     }
 
     fn target(&self) -> f64 {
-        AAUDIO_TARGET
+        self.target
     }
 
     fn underruns(&self) -> i32 {
         self.stream.x_run_count()
+    }
+
+    fn failing(&self) -> bool {
+        self.failing
     }
 
     fn latency(&mut self) -> Option<f64> {
@@ -334,6 +372,18 @@ impl Device for AAudio {
     fn write(&mut self, frames: &[[i16; 2]]) {
         // linear between the title's frames, at the device's rate
         self.out.clear();
+        // the low-latency path's device reads on whether or not anything was
+        // written, and what is written behind where it reads is never heard:
+        // a stream that started before the sound came, or ran dry, is put
+        // ahead again with silence
+        if self.low {
+            let behind = self.stream.frames_read() - self.stream.frames_written();
+            if behind >= 0 {
+                let rate = self.stream.sample_rate().max(1) as f64;
+                let lead = behind as usize + (self.target / 2.0 * rate) as usize;
+                self.out.resize(lead, [0, 0]);
+            }
+        }
         for frame in frames {
             let next = frame.map(f32::from);
             while self.at < 1.0 {
@@ -352,6 +402,17 @@ impl Device for AAudio {
                 Ok(0) | Err(_) => break,
                 Ok(written) => done += written as usize,
             }
+        }
+        // running dry more than a few times a second for seconds on end, the
+        // low-latency path does not suit this device: play goes back to the
+        // usual one
+        if self.low && self.checked.0.elapsed() >= std::time::Duration::from_secs(3) {
+            let runs = self.stream.x_run_count();
+            if runs - self.checked.1 > 30 {
+                log::warn!("the low-latency sound ran dry {} times in 3 s, going back to the usual path", runs - self.checked.1);
+                self.failing = true;
+            }
+            self.checked = (std::time::Instant::now(), runs);
         }
     }
 }
