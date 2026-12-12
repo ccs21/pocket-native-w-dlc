@@ -62,11 +62,12 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           cp README.md release/
-          # a tag makes the release; run by hand, a test pre-release
+          # a tag makes the release; run by hand, the release of the
+          # workspace's version, its tag made on this commit
           if [ "$GITHUB_REF_TYPE" = tag ]; then
               tag="$GITHUB_REF_NAME" extra=()
           else
-              tag="build-$(date +%Y%m%d-%H%M)" extra=(--prerelease --target "$GITHUB_SHA")
+              tag="v$(sed -n 's/^version = "\(.*\)"$/\1/p' Cargo.toml | head -1)" extra=(--target "$GITHUB_SHA")
           fi
           gh release view "$tag" >/dev/null 2>&1 || gh release create "$tag" --title "$tag" --notes "Pocket Native kit with DLC and single-game APKs. See README.md." "${extra[@]}"
           gh release upload "$tag" --clobber release/pocket-native-kit release/pocket-native-kit.exe release/pocket-native-bin-*-linux.tar.gz release/pocket-native-bin-*-windows.zip release/README.md template/single-game.apk
