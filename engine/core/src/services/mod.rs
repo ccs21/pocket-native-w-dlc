@@ -6,6 +6,7 @@ pub mod cam;
 pub mod cecd;
 pub mod err;
 pub mod cfg;
+pub mod dlc;
 pub mod dsp;
 pub mod dsp_aac;
 pub mod dsp_mixer;

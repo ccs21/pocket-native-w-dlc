@@ -164,6 +164,11 @@ pub fn run(mut args: Vec<String>) {
         hardware_renderer: true,
         software_draws: !advanced.gpu_drawing,
         data_dir: Some(data.clone()),
+        // the DLC the kit unpacked, dlc/ beside the game, or ZAKURO_DLC
+        dlc_dir: std::env::var_os("ZAKURO_DLC")
+            .map(PathBuf::from)
+            .or_else(|| std::path::Path::new(&path).parent().map(|dir| dir.join("dlc")))
+            .filter(|dir| dir.is_dir()),
         language: game.language,
         region: game.region,
         user_name: settings.name.clone(),

@@ -26,6 +26,7 @@ pub const ARCHIVE_NCCH: u32 = 0x2345_678A;
 
 /// media the NCCH archive's path can select.
 const MEDIA_NAND: u8 = 0;
+const MEDIA_SD: u8 = 1;
 const MEDIA_GAMECARD: u8 = 2;
 
 /// high title IDs of the two NAND archives a game reads shared data from.
@@ -992,6 +993,11 @@ fn open_file(
                     let kind = system.memory.read32(path_ptr + 8);
                     open_ncch_kind(system, kind)
                 }
+                MEDIA_SD if archive_path.high_program_id == crate::services::dlc::DLC_HIGH => {
+                    let index = system.memory.read32(path_ptr + 4) as u16;
+                    let kind = system.memory.read32(path_ptr + 8);
+                    open_dlc_content(system, archive_path, index, kind)
+                }
                 other => {
                     log::warn!(
                         "fs: NCCH archive media type {other} is not implemented ({:08X}{:08X})",
@@ -1024,6 +1030,30 @@ fn open_self_ncch(
     };
 
     open_ncch_kind(system, kind)
+}
+
+/// opens the RomFS of one of a DLC title's contents, unpacked beside the
+/// game, see services::dlc.
+fn open_dlc_content(system: &mut System, path: NcchArchivePath, index: u16, kind: u32) -> Option<u32> {
+    let title_id = (path.high_program_id as u64) << 32 | path.low_program_id as u64;
+    if kind != SELF_NCCH_ROMFS {
+        log::warn!("fs: DLC {title_id:016X} content {index}, part {kind} is not a RomFS");
+        return None;
+    }
+    let Some(title) = crate::services::dlc::find(system.config.dlc_dir.as_deref(), title_id) else {
+        log::warn!("fs: DLC {title_id:016X} is not installed");
+        return None;
+    };
+    if !title.has(index) {
+        log::warn!("fs: DLC {title_id:016X} has no content {index}");
+        return None;
+    }
+    let file = title.romfs(index);
+    log::info!("fs: opened DLC {title_id:016X} content {index}");
+    Some(system.services.fs.add_file(OpenFile {
+        path: format!("dlc:/{title_id:016X}/{index:04X}"),
+        backing: FileBacking::Host(file),
+    }))
 }
 
 /// opens one of the system's shared data archives on NAND.

@@ -324,9 +324,153 @@ pub fn decrypt(input: &Path, output: &Path, keys: Option<&Keys>) -> Result<(), S
     dst.seek(SeekFrom::Start(0)).and_then(|_| dst.write_all(&ncsd)).and_then(|_| dst.set_len(to)).map_err(io)
 }
 
+/// a DLC .cia unpacked into out, the way the engine reads add-on content
+/// (engine/core/src/services/dlc.rs): a folder named after the DLC's title
+/// id holding its TMD and each content's RomFS as `<index>.romfs`, the
+/// level-3 image. Each content is decrypted to a file beside its RomFS first,
+/// which goes again whether or not that works. Returns the title id.
+pub fn unpack_dlc(input: &Path, out: &Path, keys: Option<&Keys>) -> Result<u64, String> {
+    let io = |e: std::io::Error| format!("unpacking the DLC, {e}");
+    let mut src = File::open(input).map_err(|e| format!("{}, {e}", input.display()))?;
+    let mut header = [0u8; 0x2040];
+    src.read_at(0, &mut header).map_err(|_| format!("{} is not a .cia", input.display()))?;
+    if word(&header, 0) != 0x2020 {
+        return Err(format!("{} is not a .cia", input.display()));
+    }
+    let field = |at: usize| word(&header, at);
+    let align = |at: u64| (at + 63) & !63;
+    let (certificates, ticket_size, tmd_size) = (field(0x08), field(0x0C), field(0x10));
+    let ticket_at = align(align(field(0)) + certificates);
+    let tmd_at = align(ticket_at + ticket_size);
+    let mut read = |at: u64, size: u64| {
+        let mut data = vec![0u8; size as usize];
+        src.read_at(at, &mut data).map(|_| data).map_err(io)
+    };
+    let (ticket, tmd) = (read(ticket_at, ticket_size)?, read(tmd_at, tmd_size)?);
+    let at = body(&tmd)?;
+    let title_id = tmd.get(at + 0x4C..at + 0x54).map(|id| u64::from_be_bytes(id.try_into().unwrap())).ok_or("the TMD is cut short")?;
+    if title_id >> 32 != 0x0004_008C {
+        return Err(format!("{} is not DLC (title {title_id:016X})", input.display()));
+    }
+    let dir = out.join(format!("{title_id:016X}"));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).map_err(|e| format!("{}, {e}", dir.display()))?;
+    std::fs::write(dir.join("tmd"), &tmd).map_err(|e| format!("{}, {e}", dir.display()))?;
+    // the header's bitmap says which contents the .cia has, in TMD order
+    let present = |index: u16| header[0x20 + index as usize / 8] & (0x80 >> (index % 8)) != 0;
+    let mut key = None;
+    let mut offset = align(tmd_at + tmd_size);
+    for (_, index, kind, size) in contents(&tmd)? {
+        if index as usize >= 0x2000 * 8 || !present(index) {
+            continue;
+        }
+        let encrypted = kind & 1 != 0;
+        if encrypted && key.is_none() {
+            key = Some(title_key(&ticket, keys)?);
+        }
+        let mut opened;
+        let content: &mut dyn ReadAt = match key.clone().filter(|_| encrypted) {
+            Some(key) => {
+                opened = Opened { file: &mut src, base: offset, key, index };
+                &mut opened
+            }
+            None => &mut src,
+        };
+        let ncch_file = dir.join(format!("{index:04X}.ncch.tmp"));
+        let result = (|| {
+            let mut decrypted = File::options().read(true).write(true).create(true).truncate(true).open(&ncch_file).map_err(io)?;
+            ncch(content, offset, &mut decrypted, 0, size, keys, true)?;
+            romfs_of(&mut decrypted, &dir.join(format!("{index:04X}.romfs")))
+        })();
+        let _ = std::fs::remove_file(&ncch_file);
+        result.map_err(|e| format!("DLC {title_id:016X} content {index}: {e}"))?;
+        offset += align(size);
+    }
+    Ok(title_id)
+}
+
+/// the level-3 image of a decrypted NCCH's RomFS written to out, nothing for
+/// an NCCH without one.
+fn romfs_of(ncch: &mut File, out: &Path) -> Result<(), String> {
+    let io = |e: std::io::Error| format!("reading its RomFS, {e}");
+    let mut header = [0u8; 0x200];
+    ncch.read_at(0, &mut header).map_err(io)?;
+    let (romfs, romfs_size) = (word(&header, 0x1B0) * MU, word(&header, 0x1B4) * MU);
+    if romfs_size == 0 {
+        return Ok(());
+    }
+    let mut ivfc = [0u8; 0x60];
+    ncch.read_at(romfs, &mut ivfc).map_err(io)?;
+    if &ivfc[..4] != b"IVFC" {
+        return Err("its RomFS has no IVFC header, is it still encrypted?".into());
+    }
+    let master_hash = word(&ivfc, 0x08);
+    let level3_size = u64::from_le_bytes(ivfc[0x44..0x4C].try_into().unwrap());
+    let block = 1u64 << word(&ivfc, 0x4C).min(31);
+    let level3 = (0x60 + master_hash).div_ceil(block) * block;
+    let size = level3_size.min(romfs_size.saturating_sub(level3));
+    let mut file = File::create(out).map_err(|e| format!("{}, {e}", out.display()))?;
+    copy_region(ncch, romfs + level3, &mut file, 0, size, None).map_err(io)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// an NCCH, not encrypted, whose RomFS's level 3 is data.
+    fn dlc_content(data: &[u8]) -> Vec<u8> {
+        let mut ncch = vec![0u8; 0x200 + 0x1000 + 0x200];
+        ncch[0x100..0x104].copy_from_slice(b"NCCH");
+        ncch[0x18F] = 0x04;
+        ncch[0x1B0..0x1B4].copy_from_slice(&1u32.to_le_bytes());
+        ncch[0x1B4..0x1B8].copy_from_slice(&9u32.to_le_bytes());
+        let ivfc = &mut ncch[0x200..];
+        ivfc[..4].copy_from_slice(b"IVFC");
+        ivfc[4..8].copy_from_slice(&0x10000u32.to_le_bytes());
+        ivfc[8..12].copy_from_slice(&0x20u32.to_le_bytes());
+        ivfc[0x44..0x4C].copy_from_slice(&(data.len() as u64).to_le_bytes());
+        ivfc[0x4C..0x50].copy_from_slice(&12u32.to_le_bytes());
+        ivfc[0x1000..0x1000 + data.len()].copy_from_slice(data);
+        ncch
+    }
+
+    #[test]
+    fn a_dlc_cia_unpacks_into_its_romfs() {
+        let contents = [dlc_content(b"first content"), dlc_content(b"second")];
+        let tmd_size = 0x140 + 0x9C4 + 2 * 0x30;
+        let mut cia = vec![0u8; 0x2040];
+        cia[..4].copy_from_slice(&0x2020u32.to_le_bytes());
+        cia[0x0C..0x10].copy_from_slice(&0x40u32.to_le_bytes());
+        cia[0x10..0x14].copy_from_slice(&(tmd_size as u32).to_le_bytes());
+        cia[0x20] = 0xC0;
+        cia.resize(0x2040 + 0x40, 0);
+        let mut tmd = vec![0u8; tmd_size];
+        tmd[..4].copy_from_slice(&0x10004u32.to_be_bytes());
+        tmd[0x140 + 0x4C..0x140 + 0x54].copy_from_slice(&0x0004_008C_0001_2300u64.to_be_bytes());
+        tmd[0x140 + 0x9E..0x140 + 0xA0].copy_from_slice(&2u16.to_be_bytes());
+        for (i, content) in contents.iter().enumerate() {
+            let record = &mut tmd[0x140 + 0x9C4 + i * 0x30..];
+            record[4..6].copy_from_slice(&(i as u16).to_be_bytes());
+            record[8..16].copy_from_slice(&(content.len() as u64).to_be_bytes());
+        }
+        cia.extend_from_slice(&tmd);
+        for content in &contents {
+            cia.resize(cia.len().next_multiple_of(0x40), 0);
+            cia.extend_from_slice(content);
+        }
+        let root = std::env::temp_dir().join(format!("pn-dlc-unpack-{}", std::process::id()));
+        std::fs::create_dir_all(&root).unwrap();
+        let input = root.join("DLC 한글.cia");
+        std::fs::write(&input, &cia).unwrap();
+        let id = unpack_dlc(&input, &root.join("dlc"), None).unwrap();
+        assert_eq!(id, 0x0004_008C_0001_2300);
+        let dir = root.join("dlc").join("0004008C00012300");
+        assert_eq!(std::fs::read(dir.join("0000.romfs")).unwrap(), b"first content");
+        assert_eq!(std::fs::read(dir.join("0001.romfs")).unwrap(), b"second");
+        assert_eq!(std::fs::read(dir.join("tmd")).unwrap(), tmd);
+        assert!(!dir.join("0000.ncch.tmp").exists());
+        std::fs::remove_dir_all(&root).unwrap();
+    }
 
     /// FIPS-197's AES-128 example, encrypting through CTR's counter block and
     /// decrypting through CBC.

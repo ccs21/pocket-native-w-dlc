@@ -50,6 +50,9 @@ pub struct Config {
     /// where saves and dumped system files live, the working directory
     /// when there is none.
     pub data_dir: Option<std::path::PathBuf>,
+    /// where the game's add-on content (DLC) was unpacked, a folder for
+    /// each DLC title, see services::dlc. None when it has none.
+    pub dlc_dir: Option<std::path::PathBuf>,
     /// draw on the host's GPU through OpenGL ES, when there is one that can.
     pub hardware_renderer: bool,
     /// with hardware_renderer, the host's GPU only showing the screens, the
@@ -76,6 +79,7 @@ impl Default for Config {
             linked: None,
             find_recompiled: false,
             data_dir: None,
+            dlc_dir: None,
             hardware_renderer: false,
             software_draws: false,
             resolution: 1.0,
