@@ -78,6 +78,10 @@ The menu uses [M PLUS Rounded 1c](https://fonts.google.com/specimen/M+PLUS+Round
 Copyright 2016 The Rounded M+ Project Authors, under the SIL Open Font
 License 1.1 ([assets/fonts/OFL.txt](assets/fonts/OFL.txt)). It is baked
 into `assets/fonts/menu.font` by `tools/bake_font.py`.
+The menu's Hangul comes from [Gowun Dodum](https://fonts.google.com/specimen/Gowun+Dodum),
+by The Gowun Dodum Project Authors, under the SIL Open Font License 1.1
+([assets/fonts/OFL-GowunDodum.txt](assets/fonts/OFL-GowunDodum.txt)), baked
+in beside it.
 
 ## System font
 

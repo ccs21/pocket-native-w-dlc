@@ -22,14 +22,16 @@ import java.util.concurrent.TimeUnit;
 public final class Game extends NativeActivity {
     @Override
     protected void onCreate(Bundle state) {
+        // the device's language, for the menu to speak it (frontend ko.rs)
+        getIntent().putExtra("lang", java.util.Locale.getDefault().getLanguage());
         String orientation = getIntent().getStringExtra("orientation");
         if ("portrait".equals(orientation)) {
-            setRequestedOrientation(ActivityInfo.SCREEN_ORIENTATION_SENSOR_PORTRAIT);
+            setRequestedOrientation(ActivityInfo.SCREEN_ORIENTATION_USER_PORTRAIT);
         } else if ("landscape".equals(orientation)) {
-            setRequestedOrientation(ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE);
+            setRequestedOrientation(ActivityInfo.SCREEN_ORIENTATION_USER_LANDSCAPE);
         } else {
             // turning with the phone, the screens laid out again each time
-            setRequestedOrientation(ActivityInfo.SCREEN_ORIENTATION_FULL_SENSOR);
+            setRequestedOrientation(ActivityInfo.SCREEN_ORIENTATION_FULL_USER);
         }
         getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
         // which game this process plays, for the launcher to bring it back

@@ -61,6 +61,9 @@ pub struct Kit<'a> {
     /// beside it, as a single-game APK leaves it where a PC reaches it:
     /// learned into the precache list, which it turns on.
     pub played: Option<&'a Path>,
+    /// the console's shared font, a dump (shared_font.bin) in place of the
+    /// open one, which has no Hangul.
+    pub shared_font: Option<&'a Path>,
     /// a single game's APK to make, in place of the card's folder.
     #[cfg(feature = "apk")]
     pub apk: Option<ApkOut>,
@@ -253,13 +256,23 @@ pub fn finish(kit: &Kit, prepared: &Prepared, events: &(dyn Fn(Event) + Sync)) -
         for script in ["run.sh", "power.sh", "3ds.sh"] {
             copy(&kit.kit.join("scripts").join("device").join(script), &pn.join(script))?;
         }
-        for licence in ["LICENSE", "CREDITS.md", "assets/fonts/OFL.txt", "bin/aarch64/THIRD_PARTY_LICENSES.txt"] {
+        for licence in ["LICENSE", "CREDITS.md", "assets/fonts/OFL.txt", "assets/fonts/OFL-GowunDodum.txt", "bin/aarch64/THIRD_PARTY_LICENSES.txt"] {
             let from = kit.kit.join(licence);
             copy(&from, &pn.join(from.file_name().unwrap_or_default()))?;
         }
     }
     stripped(&prepared.library, &games.join("title.so"))?;
-    copy(&font, &sysdata.join("shared_font.bin"))?;
+    match kit.shared_font {
+        Some(own) => {
+            let data = std::fs::read(own).map_err(|e| at(own, e))?;
+            if data.len() <= 0x84 || !matches!(&data[0x80..0x84], b"CFNT" | b"CFNU") {
+                return Err(format!("{} is not a shared font dump", own.display()));
+            }
+            say(format!("== the shared font from {}", own.display()));
+            copy(own, &sysdata.join("shared_font.bin"))?;
+        }
+        None => copy(&font, &sysdata.join("shared_font.bin"))?,
+    }
     mii_parts_everywhere(kit, keys.as_ref(), &prepared.dir, &pn, &say)?;
 
     if kit.apk().is_none() {
@@ -776,7 +789,7 @@ mod tests {
             if url.starts_with("https://cdn.jsdelivr.net/") { Ok(b"font".to_vec()) } else { Err("blocked".to_owned()) }
         };
         let none = Path::new("/nonexistent-pocket-native-test");
-        let kit = Kit { rom: none, out: none, kit: none, work: none, precache: false, keys: None, game_only: true, dlc: &[], played: None, #[cfg(feature = "apk")] apk: None, fetch: Some(&fetch) };
+        let kit = Kit { rom: none, out: none, kit: none, work: none, precache: false, keys: None, game_only: true, dlc: &[], played: None, shared_font: None, #[cfg(feature = "apk")] apk: None, fetch: Some(&fetch) };
         assert_eq!(kit.get(FONT_URL).unwrap(), b"font");
         assert_eq!(asked.lock().unwrap()[1], "https://cdn.jsdelivr.net/gh/azahar-emu/azahar@c9e1e946a0b5d30a58ae14dee83c1f203a49622d/externals/open_source_archives/include/shared_font.app.romfs.h");
     }

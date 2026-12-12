@@ -13,7 +13,7 @@ rm -rf /work/assets && mkdir -p /work/assets
 cp -r titles /work/assets/
 # the licenses, as the kit puts them beside the program
 python3 tools/third_party.py /work/assets/THIRD_PARTY_LICENSES.txt pocket-native-android aarch64-linux-android >/dev/null
-cp LICENSE CREDITS.md assets/fonts/OFL.txt /work/assets/
+cp LICENSE CREDITS.md assets/fonts/OFL.txt assets/fonts/OFL-GowunDodum.txt /work/assets/
 # the compiler a game is built with on the phone
 cp /work/llvm-*-android.zip /work/assets/
 label="Pocket Native"

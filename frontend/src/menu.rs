@@ -450,21 +450,26 @@ fn key_name(key: Key) -> &'static str {
 /// text cut short with "..." to be no wider than width.
 fn shortened(canvas: &Canvas, face: usize, text: &str, width: f32) -> String {
     let mut text = text.to_owned();
-    if canvas.measure(face, &text) <= width {
+    if canvas.measure_plain(face, &text) <= width {
         return text;
     }
-    while !text.is_empty() && canvas.measure(face, &format!("{}...", text.trim_end())) > width {
+    while !text.is_empty() && canvas.measure_plain(face, &format!("{}...", text.trim_end())) > width {
         text.pop();
     }
     format!("{}...", text.trim_end())
 }
 
-/// text broken into lines no wider than width.
+/// text in the menu's language broken into lines no wider than width, to
+/// draw with text_plain.
 fn wrap(canvas: &Canvas, face: usize, text: &str, width: f32) -> Vec<String> {
+    wrap_plain(canvas, face, &crate::ko::tr(text), width)
+}
+
+fn wrap_plain(canvas: &Canvas, face: usize, text: &str, width: f32) -> Vec<String> {
     let mut lines: Vec<String> = Vec::new();
     for word in text.split_whitespace() {
         match lines.last_mut() {
-            Some(line) if canvas.measure(face, &format!("{line} {word}")) <= width => {
+            Some(line) if canvas.measure_plain(face, &format!("{line} {word}")) <= width => {
                 line.push(' ');
                 line.push_str(word);
             }
@@ -574,9 +579,9 @@ impl Menu {
             canvas.text(SMALL, version, left - 8.0, y0 + 9.0, rgba(DIM, 255), false);
             left += canvas.measure(SMALL, version);
         }
-        let state = format!(" · {state}");
+        let state = format!(" · {}", crate::ko::tr(state));
         let title = shortened(canvas, SMALL, title, x1 - 14.0 - left - canvas.measure(SMALL, &state));
-        canvas.text(SMALL, &format!("{title}{state}"), x1 - 14.0, y0 + 9.0, rgba(DIM, 255), true);
+        canvas.text_plain(SMALL, &format!("{title}{state}"), x1 - 14.0, y0 + 9.0, rgba(DIM, 255), true);
 
         // the headings and fields from the top of the list, scrolled to keep
         // the selected field in view
@@ -646,7 +651,7 @@ impl Menu {
         if let Some(&field) = fields.get(self.cursor) {
             let lines = wrap(canvas, SMALL, help(field, profile), x1 - x0 - 28.0);
             for (line, text) in lines.iter().take(2).enumerate() {
-                canvas.text(SMALL, text, x0 + 14.0, help_top + 6.0 + line as f32 * 16.0, rgba(DIM, 255), false);
+                canvas.text_plain(SMALL, text, x0 + 14.0, help_top + 6.0 + line as f32 * 16.0, rgba(DIM, 255), false);
             }
         }
         canvas.fill([x0 + 10.0, y1 - 27.0, x1 - 10.0, y1 - 26.0], rgba([32, 48, 72], 255));
@@ -811,6 +816,32 @@ mod tests {
             })
             .collect();
         assert!(long.is_empty(), "{long:#?}");
+    }
+
+    /// in Korean too, every help fits its two lines, every word fits its
+    /// row, and the font has every letter.
+    #[test]
+    fn the_korean_menu_fits_and_has_its_letters() {
+        let font = Font::load();
+        let canvas = Canvas::new(&font, (640, 480));
+        let profile = Profile::default();
+        let long: Vec<String> = [Page::Main, Page::Advanced, Page::Buttons]
+            .into_iter()
+            .flat_map(|page| sections(page, &profile).into_iter().flat_map(|(_, fields)| fields))
+            .filter_map(|field| {
+                let lines = wrap_plain(&canvas, SMALL, &crate::ko::translate(help(field, &profile)), 400.0 - 28.0);
+                (lines.is_empty() || lines.len() > 2).then(|| format!("{field:?}: {lines:?}"))
+            })
+            .collect();
+        assert!(long.is_empty(), "{long:#?}");
+        for (english, korean) in crate::ko::KO {
+            for char in korean.chars().filter(|char| !char.is_whitespace()) {
+                assert!(font.has(char), "{char} of {korean} is not in the menu font");
+            }
+            if korean.chars().count() <= 16 && !english.ends_with('.') {
+                assert!(canvas.measure_plain(BIG, korean) <= 230.0, "{korean} is too wide for its row");
+            }
+        }
     }
 
     /// every toggle is on the advanced page, once: one added to TOGGLES

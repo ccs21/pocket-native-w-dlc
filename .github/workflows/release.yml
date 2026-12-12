@@ -38,7 +38,7 @@ jobs:
           export ANDROID_JAR="$ANDROID_HOME/platforms/$(ls "$ANDROID_HOME/platforms" | sort -V | tail -1)/android.jar"
           mkdir -p out/assets
           python3 tools/third_party.py out/assets/THIRD_PARTY_LICENSES.txt pocket-native-android aarch64-linux-android >/dev/null
-          cp LICENSE CREDITS.md assets/fonts/OFL.txt out/assets/
+          cp LICENSE CREDITS.md assets/fonts/OFL.txt assets/fonts/OFL-GowunDodum.txt out/assets/
           bash scripts/android/make_template.sh out/libpocketnative.so out/single-game.apk out/assets
           unzip -l out/single-game.apk
       - uses: actions/upload-artifact@v4

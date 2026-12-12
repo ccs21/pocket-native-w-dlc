@@ -21,6 +21,7 @@ mod font;
 mod hint;
 pub mod input;
 mod keyboard;
+mod ko;
 mod layout;
 mod menu;
 mod probe;
@@ -137,9 +138,19 @@ pub fn run(mut args: Vec<String>) {
     let mut game: GameSettings = settings::load(&game_path);
     // a game made only for Europe or Australia starts on a console of its own region
     if !game_path.exists() {
-        if loader::region_lockout(&path).is_some_and(|regions| regions & 2 == 0 && regions & 0xC != 0) {
+        let regions = loader::region_lockout(&path);
+        if regions.is_some_and(|regions| regions & 2 == 0 && regions & 0xC != 0) {
             game.region = zakuro_core::services::cfg::REGION_EUROPE;
             log::info!("a game for Europe, it starts on a European console");
+        }
+        // on a Korean device the console speaks Korean, and is Korean for a
+        // game sold there: a game of another region keeps its own
+        if ko::korean() {
+            game.language = zakuro_core::services::cfg::LANGUAGE_KOREAN;
+            if regions.is_some_and(|regions| regions & 0x20 != 0) {
+                game.region = zakuro_core::services::cfg::REGION_KOREA;
+                log::info!("a game for Korea on a Korean device, it starts on a Korean console");
+            }
         }
     }
     let profile = profile::find(&profile::titles_dir(), title_id_of(&path)).unwrap_or_default();

@@ -42,6 +42,9 @@ fn main() -> eframe::Result {
 struct Saved {
     out: PathBuf,
     keys: Option<PathBuf>,
+    /// the console's shared font, shared_font.bin, the open one has no
+    /// Hangul: a Korean console's for Korean games and patches.
+    font: Option<PathBuf>,
     precache: bool,
     game_only: bool,
     /// APKs for Android, one a game, in place of the card's folder.
@@ -58,6 +61,8 @@ impl Saved {
         Saved {
             out: value("out=").unwrap_or_else(|| kit.join("build")),
             keys: value("keys=").or_else(|| Some(kit.join("aes_keys.txt")).filter(|keys| keys.is_file())),
+            // one put beside the kit, as aes_keys.txt, is found by itself
+            font: value("font=").filter(|font| font.is_file()).or_else(|| Some(kit.join("shared_font.bin")).filter(|font| font.is_file())),
             precache: text.lines().any(|line| line == "precache=1"),
             game_only: text.lines().any(|line| line == "game_only=1"),
             apk: !text.lines().any(|line| line == "apk=0"),
@@ -76,6 +81,9 @@ impl Saved {
         let mut text = format!("out={}\n", self.out.display());
         if let Some(keys) = &self.keys {
             text += &format!("keys={}\n", keys.display());
+        }
+        if let Some(font) = &self.font {
+            text += &format!("font={}\n", font.display());
         }
         if self.precache {
             text += "precache=1\n";
@@ -96,6 +104,7 @@ impl Saved {
 enum Picked {
     Out(PathBuf),
     Keys(PathBuf),
+    Font(PathBuf),
     Games(Vec<PathBuf>),
     /// a game's DLC, by its place in the list.
     Dlc(usize, Vec<PathBuf>),
@@ -202,7 +211,7 @@ impl App {
                 .filter(|game| game.selected)
                 .map(|game| GameBuild { rom: game.path.clone(), dlc: game.dlc.clone(), played: game.played.clone(), name: game.id.and_then(|id| self.saved.names.get(&id).cloned()) })
                 .collect();
-            let options = BuildOptions { out: &self.saved.out, keys: self.saved.keys.as_deref(), precache: self.saved.precache, game_only: self.saved.game_only, apk: self.saved.apk };
+            let options = BuildOptions { out: &self.saved.out, keys: self.saved.keys.as_deref(), font: self.saved.font.as_deref(), precache: self.saved.precache, game_only: self.saved.game_only, apk: self.saved.apk };
             match Job::start_native(&self.kit, &options, &games) {
                 Ok(job) => {
                     self.job = Some(job);
@@ -276,6 +285,15 @@ impl eframe::App for App {
                 Some(Picked::Out(folder)) => {
                     self.saved.out = folder;
                     self.saved.store(&self.kit);
+                }
+                Some(Picked::Font(file)) => {
+                    match std::fs::read(&file) {
+                        Ok(data) if data.len() > 0x84 && matches!(&data[0x80..0x84], b"CFNT" | b"CFNU") => {
+                            self.saved.font = Some(file);
+                            self.saved.store(&self.kit);
+                        }
+                        _ => self.message = Some("공용 폰트 파일이 아닙니다: 3DS나 Citra/Azahar에서 덤프한 shared_font.bin을 골라 주세요. / Not a shared font dump (shared_font.bin).".into()),
+                    }
                 }
                 Some(Picked::Keys(file)) => {
                     self.saved.keys = Some(file);
@@ -410,6 +428,27 @@ impl eframe::App for App {
                 };
                 if ui.add_enabled(idle, egui::Button::new("Choose…")).clicked() {
                     self.pick(&ctx, || rfd::FileDialog::new().add_filter("aes_keys.txt", &["txt"]).pick_file().map(Picked::Keys));
+                }
+            });
+            ui.horizontal(|ui| {
+                let hint = "기본 공용 폰트에는 한글이 없어서 한국판 게임이나 한글패치 게임의 글자가 ????로 나올 수 있습니다. 한국 3DS나 Citra/Azahar의 sysdata에 있는 shared_font.bin(한글 포함)을 고르세요.\nThe built-in shared font has no Hangul: pick a shared_font.bin dumped from a Korean 3DS, or from Citra/Azahar's sysdata, for Korean games and patches.";
+                ui.label("Shared font / 공용 폰트").on_hover_text(hint);
+                let mut clear = false;
+                match &self.saved.font {
+                    Some(font) => {
+                        ui.monospace(font.display().to_string());
+                        clear = ui.add_enabled(idle, egui::Button::new("×").small()).on_hover_text("기본 폰트로 / back to the built-in one").clicked();
+                    }
+                    None => {
+                        ui.label(egui::RichText::new("기본(한글 없음) / built-in, no Hangul").weak()).on_hover_text(hint);
+                    }
+                };
+                if ui.add_enabled(idle, egui::Button::new("Choose…")).on_hover_text(hint).clicked() {
+                    self.pick(&ctx, || rfd::FileDialog::new().add_filter("shared_font.bin", &["bin"]).pick_file().map(Picked::Font));
+                }
+                if clear {
+                    self.saved.font = None;
+                    self.saved.store(&self.kit);
                 }
             });
             ui.horizontal(|ui| {

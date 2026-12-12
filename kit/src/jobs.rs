@@ -46,6 +46,8 @@ pub struct GameBuild {
 pub struct BuildOptions<'a> {
     pub out: &'a Path,
     pub keys: Option<&'a Path>,
+    /// the user's own shared_font.bin, for Hangul.
+    pub font: Option<&'a Path>,
     pub precache: bool,
     pub game_only: bool,
     /// APKs for Android into the build folder, in place of the card's folder.
@@ -294,6 +296,9 @@ fn native_commands(kit: &Path, options: &BuildOptions, games: &[GameBuild]) -> V
         }
         if options.game_only && !options.apk {
             command.arg("--game-only");
+        }
+        if let Some(font) = options.font {
+            command.arg("--shared-font").arg(font);
         }
         if let Some(played) = &game.played {
             command.arg("--played").arg(played);

@@ -7,9 +7,11 @@ use crate::System;
 pub const REGION_JAPAN: u8 = 0;
 pub const REGION_USA: u8 = 1;
 pub const REGION_EUROPE: u8 = 2;
+pub const REGION_KOREA: u8 = 5;
 
 /// language codes.
 pub const LANGUAGE_ENGLISH: u8 = 1;
+pub const LANGUAGE_KOREAN: u8 = 7;
 
 /// what GenHashConsoleUnique answers for every salt, this console's hash.
 pub const CONSOLE_HASH: u64 = 0x0000_5255_3341_5A55;

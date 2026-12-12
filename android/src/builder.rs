@@ -98,7 +98,7 @@ extern "system" fn Java_io_github_pocketnative_Builder_build<'a>(mut env: JNIEnv
             precache: precache != 0,
             keys,
             game_only: true,
-            dlc: &[], played: None,
+            dlc: &[], played: None, shared_font: None,
             fetch: Some(&fetch),
         };
         recomp3ds::kit::run(&kit, &events)

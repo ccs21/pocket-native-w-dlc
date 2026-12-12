@@ -80,6 +80,14 @@ impl Font {
     }
 }
 
+impl Font {
+    /// whether every size has the letter.
+    #[cfg(test)]
+    pub fn has(&self, char: char) -> bool {
+        self.faces.iter().all(|face| face.glyphs.contains_key(&char))
+    }
+}
+
 impl Face {
     pub fn width(&self, text: &str) -> f32 {
         text.chars().map(|char| self.glyphs.get(&char).map_or(0.0, |glyph| glyph.advance as f32)).sum()
@@ -115,7 +123,13 @@ impl<'a> Canvas<'a> {
         Canvas { font, boxes: mesh(WHITE), discs: mesh(DISC), text: mesh(ATLAS), logo: None }
     }
 
+    /// the text's width in the menu's language, as text draws it.
     pub fn measure(&self, face: usize, text: &str) -> f32 {
+        self.font.faces[face].width(&crate::ko::tr(text))
+    }
+
+    /// the width of text as it is, already in the menu's language.
+    pub fn measure_plain(&self, face: usize, text: &str) -> f32 {
         self.font.faces[face].width(text)
     }
 
@@ -140,7 +154,14 @@ impl<'a> Canvas<'a> {
 
     /// text from x, its top at y, in face size, right aligned at x when
     /// right is set.
+    /// in the menu's language (crate::ko).
     pub fn text(&mut self, face: usize, text: &str, x: f32, y: f32, color: [u8; 4], right: bool) {
+        let text = crate::ko::tr(text);
+        self.text_plain(face, &text, x, y, color, right);
+    }
+
+    /// text as it is, already in the menu's language.
+    pub fn text_plain(&mut self, face: usize, text: &str, x: f32, y: f32, color: [u8; 4], right: bool) {
         let face = &self.font.faces[face];
         let [width, height] = self.font.size.map(|size| size as f32);
         let mut pen = if right { x - face.width(text) } else { x };

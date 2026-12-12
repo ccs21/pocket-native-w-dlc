@@ -55,6 +55,10 @@ fn android_main(app: AndroidApp) {
     if let Ok(Some(code)) = string_extra(&app, "code") {
         std::env::set_var("ZAKURO_RECOMPILED", code);
     }
+    // the device's language, which the menu speaks when it is Korean
+    if let Ok(Some(lang)) = string_extra(&app, "lang") {
+        std::env::set_var("POCKET_NATIVE_LANG", lang);
+    }
     // a single-game APK logs where a PC reaches it over USB
     // (Android/data/<package>/files/logs), the "logs" extra naming it: the
     // app's own storage is out of anyone's reach
