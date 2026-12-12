@@ -61,11 +61,21 @@ fn android_main(app: AndroidApp) {
     }
     // a single-game APK logs where a PC reaches it over USB
     // (Android/data/<package>/files/logs), the "logs" extra naming it: the
-    // app's own storage is out of anyone's reach
+    // app's own storage is out of anyone's reach. only while that folder is
+    // there: none is kept unless it is made with adb shell mkdir, as a
+    // player has no use for one
     let logs = string_extra(&app, "logs").ok().flatten().map(PathBuf::from);
+    if logs.as_ref().is_some_and(|logs| !logs.is_dir()) {
+        std::env::remove_var("POCKET_NATIVE_LOG");
+    }
     if let Some(logs) = &logs {
-        if std::fs::create_dir_all(logs).is_ok() {
+        if let Some(shared) = logs.parent() {
+            let _ = std::fs::create_dir_all(shared);
+        }
+        if logs.is_dir() {
             std::env::set_var("POCKET_NATIVE_LOG", logs.join("log.txt"));
+        }
+        {
             // the shaders the game builds, recorded beside the logs, for the
             // kit's next build to make before the game starts
             if let Some(shared) = logs.parent() {
@@ -85,7 +95,7 @@ fn android_main(app: AndroidApp) {
             }
         }
     }
-    let panic_file = logs.map(|logs| logs.join("panic.txt")).unwrap_or_else(|| PathBuf::from("data/panic.txt"));
+    let panic_file = logs.filter(|logs| logs.is_dir()).map(|logs| logs.join("panic.txt")).unwrap_or_else(|| data.join("panic.txt"));
     std::panic::set_hook(Box::new(move |info| {
         log::error!("{info}");
         let _ = std::fs::write(&panic_file, info.to_string());

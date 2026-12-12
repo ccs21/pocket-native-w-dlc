@@ -89,7 +89,9 @@ into **its own Android APK**, DLC included.
 4. 다시 빌드해서 기존 앱 위에 설치합니다(세이브 유지). 이제 첫 실행 때 그 셰이더들을 미리
    만들어 두므로, 플레이했던 장면은 처음부터 끊기지 않습니다.
 
-같은 폴더의 `logs\log.txt`는 게임 로그입니다. 문제를 신고할 때 함께 보내 주세요.
+게임 로그는 기본으로 남기지 않습니다. 문제를 신고할 때만 PC에서
+`adb shell mkdir /sdcard/Android/data/<패키지>/files/logs`로 `logs` 폴더를 만들면
+그다음 실행부터 그 안에 `log.txt`가 남습니다(직전 것 하나만 `log.prev.txt`로 남고, 지우면 다시 꺼집니다).
 
 ### 꼭 알아 둘 것
 - **세이브는 앱 안에 저장됩니다. 앱을 삭제하면 세이브도 지워집니다.** 새로 빌드한 APK를
@@ -163,7 +165,8 @@ which upstream has for some games only. For any other game: play it a
 while, copy the device's `Android/data/io.github.pocketnative.g…/files`
 folder to the PC whole, pick its `shaders.txt` with the game's **Played
 shaders…** button, and build again. The new APK builds those shaders before
-the game starts. `logs/log.txt` in that folder is the game's log, for
+the game starts. A log is kept only once a `logs` folder is made there
+(`adb shell mkdir`): `logs/log.txt` is then the game's log, for
 reports.
 
 ### Good to know
