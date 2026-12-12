@@ -1,5 +1,5 @@
 #!/bin/bash
-# make_template.sh <libpocketnative.so> <out.apk>
+# make_template.sh <libpocketnative.so> <out.apk> [assets dir]
 #
 # The single-game APK template the kit makes each game's APK from, with the
 # SDK's build tools as make_apk.sh uses them (BUILD_TOOLS_BIN, ANDROID_JAR):
@@ -10,7 +10,7 @@
 # (recompiler/src/apk.rs).
 set -euo pipefail
 
-engine="$1" out="$2"
+engine="$1" out="$2" assets="${3:-}"
 here="$(cd "$(dirname "$0")" && pwd)"
 version=$(sed -n 's/^version = "\(.*\)"$/\1/p' "$here/../../Cargo.toml" | head -1)
 IFS=. read -r major minor patch <<< "$version"
@@ -23,7 +23,10 @@ sed -e "s|@PACKAGE@|pn.single.placeholder|g" -e "s|@VERSION_CODE@|$code|" -e "s|
 
 "$BUILD_TOOLS_BIN/aapt2" compile --dir "$here/res" -o "$work/res.zip"
 # the icons stay uncompressed, for the kit to put the game's in their place
-"$BUILD_TOOLS_BIN/aapt2" link -o "$work/template.apk" --manifest "$work/AndroidManifest.xml" -I "$ANDROID_JAR" --no-compress png "$work/res.zip"
+# the licenses go in assets/, when given; the kit adds the game beside them
+extra=()
+[ -n "$assets" ] && extra=(-A "$assets")
+"$BUILD_TOOLS_BIN/aapt2" link -o "$work/template.apk" --manifest "$work/AndroidManifest.xml" -I "$ANDROID_JAR" --no-compress png "${extra[@]}" "$work/res.zip"
 mkdir -p "$work/classes" "$work/dex"
 mapfile -t sources < <(find "$here/java" -name '*.java')
 javac -nowarn --release 11 -classpath "$ANDROID_JAR" -d "$work/classes" "${sources[@]}"

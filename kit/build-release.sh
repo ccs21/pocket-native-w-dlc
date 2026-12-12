@@ -31,6 +31,13 @@ run "$linux" sh -c 'cd /src && cargo build -q --release --locked -p recomp3ds --
 run localhost/pocket-native-kit-windows sh -c 'cd /src && cargo build -q --release --locked --target x86_64-pc-windows-gnu -p recomp3ds --bin 3dsrecomp &&
     x86_64-w64-mingw32-strip -o /work/bin/windows/3dsrecomp.exe $CARGO_TARGET_DIR/x86_64-pc-windows-gnu/release/3dsrecomp.exe'
 cp "$work/bin/linux/aarch64/"* "$work/bin/windows/aarch64/"
+# the single-game APK template, scripts/android/make_template.sh, made where
+# the Android SDK is (the release workflow): the kit makes each game's APK
+# from it
+if [ -n "${TEMPLATE_APK:-}" ]; then
+    cp "$TEMPLATE_APK" "$work/bin/linux/single-game.apk"
+    cp "$TEMPLATE_APK" "$work/bin/windows/single-game.apk"
+fi
 tar -czf "$out/pocket-native-bin-$version-linux.tar.gz" -C "$work/bin/linux" .
 rm -f "$out/pocket-native-bin-$version-windows.zip" && (cd "$work/bin/windows" && zip -qr "$out/pocket-native-bin-$version-windows.zip" .)
 

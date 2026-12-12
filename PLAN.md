@@ -52,18 +52,25 @@
 - (선택) 아이콘도 사용자가 PNG로 바꿀 수 있게 "아이콘 바꾸기" 버튼.
 - 이름을 바꾼 뒤 다시 빌드한 APK를 덮어 설치하면 세이브는 유지된다(패키지 이름은 게임 ID 기준이라 그대로).
 
-## 배포물 구성 (릴리스 zip 하나)
+## 배포물 구성
+릴리스(`.github/workflows/release.yml`, `v*` 태그를 올리면 자동)에 올라가는 것:
 ```
-PocketNative-DLC-Kit/
-  pocket-native-kit(.exe)      PC 빌드 도구 (Windows / Linux)
-  template/single-game.apk     게임 없는 단일 게임 APK 틀 (CI가 소스에서 빌드, 서명 안 됨)
-  LICENSE, CREDITS.md, THIRD_PARTY.md, README.md
-  (실행 후 생기는 것)
-  keys/            사용자가 넣는 aes_keys.txt
-  signing/         첫 빌드 때 만들어지는 사용자 본인 서명 키 (지우면 기존 APK 위로 업데이트 설치 불가)
-  cache/           컴파일러 다운로드, 빌드 캐시
-  temp/            빌드 중 임시 파일 (끝나면 삭제)
-  output/          만들어진 APK
+pocket-native-kit.exe / pocket-native-kit   PC 빌드 도구. 키트 전체(스크립트, bin/3dsrecomp,
+                                            bin/single-game.apk 틀)를 품고 있음
+pocket-native-bin-<ver>-windows.zip / -linux.tar.gz   update 스크립트용 bin
+single-game.apk                             게임 없는 틀 (서명 안 됨, 참고용)
+README.md
+```
+실행하면 exe 옆에 `Pocket Native kit/` 폴더를 풀고 그 안에만 쓴다:
+```
+Pocket Native kit/
+  bin/            3dsrecomp, single-game.apk (틀)
+  toolchain/      첫 빌드 때 받는 zig (C 컴파일러)
+  signing/        첫 빌드 때 만들어지는 사용자 본인 서명 키 (지우면 기존 APK 위로 업데이트 설치 불가)
+  cache/          다운로드(work), 빌드 캐시
+  temp/           빌드 중 임시 파일 (빌드 끝·종료 때 비움, 시작 때 남은 것 정리)
+  kit.txt, names.txt   설정, 게임별 앱 이름
+  build/          만들어진 APK (기본값, 바꿀 수 있음)
 ```
 
 ## 구조 분석 요약
@@ -149,6 +156,19 @@ PocketNative-DLC-Kit/
 - 2026-12-11: 계획 확정. 구현은 사용자의 주간 사용량 리셋(2026-12-12) 후 시작.
 - 아직 정할 것(선택 기능): 기본 화면 배치, 게임 중 메뉴 한국어화, 아이콘 바꾸기.
 - 실기 테스트: 사용자가 Retroid Pocket 듀얼 화면 기기(듀오 라이트) 보유 → 두 화면 테스트 담당.
+- 2026-12-12: 1~4단계 구현.
+  - 엔진: `services/dlc.rs`, `am:app` DLC 명령, `fs.rs`의 SD + `0004008C` RomFS 열기.
+    APK 안의 `game.3ds`를 바로 매핑하는 ROM 창 파일(`zakuro_fs::rom_window`).
+  - 3dsrecomp: `--dlc`(CIA 복호화 → `dlc/<TID>/tmd`, `<idx>.romfs`), `--apk`, `--apk-name`,
+    `--apk-template`, `--signing`. `apk.rs`가 SDK 없이 zip·정렬·매니페스트·아이콘·v2 서명(ECDSA P-256).
+  - 안드로이드: `SingleGame.java`(첫 실행 때 데이터 풀기 → `Game` 실행), `AndroidManifest.single.xml`,
+    `make_template.sh`.
+  - 키트 창: 한글 글꼴, 게임별 DLC·앱 이름, APK 체크박스, 셰이더 안내 문구, 포터블 경로.
+  - CI: `release.yml`이 틀 APK와 키트를 빌드해 릴리스에 올림.
+  - 남은 것: 실제 템플릿 빌드 확인(CI 첫 실행), 실기 테스트, 4GB 넘는 ROM 안내.
+- 성능 메모(프리티 리듬 시리즈): 레트로이드 에뮬에서 크게 끊기고 **음성이 나올 때 특히** 심함.
+  음성은 AAC로 보이며 DSP의 AAC 디코딩(`dsp_aac.rs` 주변)이 의심 지점. 실기에서 이 포트로
+  먼저 재 보고, 끊기면 AAC 디코딩을 별도 스레드/미리 디코딩하는 쪽을 검토.
 
 ## 테스트
 - PC: Windows, Linux에서 빌드 도구 실행 → APK 생성, AppData/TEMP에 아무것도 생기지 않는지 확인.

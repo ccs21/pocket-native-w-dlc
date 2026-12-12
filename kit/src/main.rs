@@ -191,6 +191,10 @@ impl App {
         let roms: Vec<PathBuf> = self.games.iter().filter(|game| game.selected).map(|game| game.path.clone()).collect();
         // the kit's own programs build each game here, with its DLC and APK
         if kind == Kind::Build && self.engine == Some(Engine::Native) {
+            if !self.saved.apk && !jobs::has_handheld_engine(&self.kit) {
+                self.message = Some("This kit makes APKs only: turn on Make APKs for Android. / 이 키트는 APK만 만듭니다: '안드로이드용 APK로 만들기'를 켜 주세요.".into());
+                return;
+            }
             let games: Vec<GameBuild> = self
                 .games
                 .iter()

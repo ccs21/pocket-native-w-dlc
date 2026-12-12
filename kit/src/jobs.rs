@@ -582,7 +582,8 @@ pub enum Engine {
 
 pub fn engine(kit: &Path) -> Engine {
     let recomp = kit.join("bin").join(if cfg!(windows) { "3dsrecomp.exe" } else { "3dsrecomp" });
-    if recomp.is_file() && kit.join("bin").join("aarch64").join("pocket-native").is_file() {
+    // the handhelds' engine, or the APK template, or both
+    if recomp.is_file() && (has_handheld_engine(kit) || kit.join("bin").join("single-game.apk").is_file()) {
         return Engine::Native;
     }
     let order = if cfg!(windows) { ["docker", "podman"] } else { ["podman", "docker"] };
@@ -592,6 +593,12 @@ pub fn engine(kit: &Path) -> Engine {
     } else {
         Engine::Stopped(name)
     }
+}
+
+/// whether the kit carries the engine the Linux handhelds run the games
+/// with, besides the APK template
+pub fn has_handheld_engine(kit: &Path) -> bool {
+    kit.join("bin").join("aarch64").join("pocket-native").is_file()
 }
 
 /// Docker Desktop installed with winget, in a window of its own to follow.

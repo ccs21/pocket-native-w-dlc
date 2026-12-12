@@ -30,3 +30,17 @@ jobs:
           export CC_aarch64_linux_android="$bin/aarch64-linux-android30-clang"
           export AR_aarch64_linux_android="$bin/llvm-ar"
           cargo build --release --locked --target aarch64-linux-android -p pocket-native-android
+      # the single-game APK template the kit makes each game's APK from
+      - name: single-game template
+        run: |
+          bin="$ANDROID_NDK_LATEST_HOME/toolchains/llvm/prebuilt/linux-x86_64/bin"
+          export BUILD_TOOLS_BIN="$ANDROID_HOME/build-tools/$(ls "$ANDROID_HOME/build-tools" | sort -V | tail -1)"
+          export ANDROID_JAR="$ANDROID_HOME/platforms/$(ls "$ANDROID_HOME/platforms" | sort -V | tail -1)/android.jar"
+          mkdir -p out
+          "$bin/llvm-strip" -o out/libpocketnative.so target/aarch64-linux-android/release/libpocketnative.so
+          bash scripts/android/make_template.sh out/libpocketnative.so out/single-game.apk
+          unzip -l out/single-game.apk
+      - uses: actions/upload-artifact@v4
+        with:
+          name: single-game-template
+          path: out/single-game.apk
