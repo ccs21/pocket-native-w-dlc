@@ -7,9 +7,8 @@
 | **Windows 10/11** | **`pocket-native-kit.exe`** |
 | 리눅스 (64비트) | `pocket-native-kit` |
 
-나머지 파일(`pocket-native-bin-…`, `single-game.apk`, `README.md`)은 빌드 도구가 업데이트할 때
-쓰거나 참고용으로 올려 둔 것입니다. **`single-game.apk`는 폰에 설치하는 파일이 아닙니다.**
-(게임이 들어 있지 않은 빈 틀입니다.)
+나머지 파일(`pocket-native-bin-…`, `README.md`)은 빌드 도구가 업데이트할 때 쓰거나 참고용으로
+올려 둔 것입니다.
 
 ## 이게 뭔가요?
 
@@ -70,8 +69,7 @@ DLC도 함께 넣을 수 있습니다.
 
 **Download just one file:** `pocket-native-kit.exe` on Windows 10/11, or
 `pocket-native-kit` on 64-bit Linux. The other files are for the kit's
-updater or for reference; `single-game.apk` is an empty template, not
-something to install.
+updater or for reference.
 
 It builds your own 3DS games into **one Android APK per game** (DLC
 included) that you install on a phone or Android handheld (Android 11+,

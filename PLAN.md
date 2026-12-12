@@ -58,7 +58,6 @@
 pocket-native-kit.exe / pocket-native-kit   PC 빌드 도구. 키트 전체(스크립트, bin/3dsrecomp,
                                             bin/single-game.apk 틀)를 품고 있음
 pocket-native-bin-<ver>-windows.zip / -linux.tar.gz   update 스크립트용 bin
-single-game.apk                             게임 없는 틀 (서명 안 됨, 참고용)
 README.md
 ```
 실행하면 exe 옆에 `Pocket Native kit/` 폴더를 풀고 그 안에만 쓴다:

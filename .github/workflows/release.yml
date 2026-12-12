@@ -75,4 +75,7 @@ jobs:
           else
               gh release create "$tag" --title "$title" --notes-file RELEASE_NOTES.md "${extra[@]}"
           fi
-          gh release upload "$tag" --clobber release/pocket-native-kit release/pocket-native-kit.exe release/pocket-native-bin-*-linux.tar.gz release/pocket-native-bin-*-windows.zip release/README.md template/single-game.apk
+          gh release upload "$tag" --clobber release/pocket-native-kit release/pocket-native-kit.exe release/pocket-native-bin-*-linux.tar.gz release/pocket-native-bin-*-windows.zip release/README.md
+          # the template is in the kit already: not on the release, where it
+          # would be taken for something to install
+          gh release delete-asset "$tag" single-game.apk --yes 2>/dev/null || true
