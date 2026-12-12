@@ -71,8 +71,14 @@ public final class Game extends NativeActivity {
                 // Reset: the launcher starts the game again once this
                 // process has ended
                 if (code == 3) {
-                    startActivity(new Intent("io.github.pocketnative.PLAY").setClass(Game.this, Launcher.class)
-                            .putExtra("game", getIntent().getStringExtra("game")).putExtra("again", true));
+                    // a single-game APK has no launcher: its own start plays
+                    // the game again
+                    if (getIntent().getBooleanExtra("single", false)) {
+                        startActivity(new Intent(Game.this, SingleGame.class));
+                    } else {
+                        startActivity(new Intent("io.github.pocketnative.PLAY").setClass(Game.this, Launcher.class)
+                                .putExtra("game", getIntent().getStringExtra("game")).putExtra("again", true));
+                    }
                 }
                 finish();
                 done.countDown();

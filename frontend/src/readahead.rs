@@ -12,7 +12,10 @@ const READ_AHEAD_BLOCKS: usize = 2048;
 /// reads the blocks of the ROM image, first read first, at idle priority,
 /// leaving them in the system's cache.
 fn read_ahead(path: &str, blocks: Vec<u32>) {
-    let Ok(file) = std::fs::File::open(path) else { return };
+    // a single-game APK's ROM is a stretch of the APK
+    let Ok(window) = zakuro_fs::rom_window(Path::new(path)) else { return };
+    let Ok(file) = std::fs::File::open(&window.file) else { return };
+    let base = window.offset;
     std::thread::spawn(move || {
         use std::os::unix::fs::FileExt;
         // SAFETY: plain calls that lower this thread's own priorities
@@ -25,7 +28,7 @@ fn read_ahead(path: &str, blocks: Vec<u32>) {
         let mut buffer = vec![0u8; block];
         let mut read = 0usize;
         for &index in blocks.iter().take(READ_AHEAD_BLOCKS) {
-            read += file.read_at(&mut buffer, index as u64 * block as u64).unwrap_or(0);
+            read += file.read_at(&mut buffer, base + index as u64 * block as u64).unwrap_or(0);
         }
         log::info!("read {} MiB of the ROM ahead in {:.1} s", read >> 20, started.elapsed().as_secs_f64());
     });

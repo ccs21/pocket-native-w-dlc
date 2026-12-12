@@ -2506,6 +2506,7 @@ dependencies = [
  "toml",
  "zakuro-common",
  "zakuro-core",
+ "zakuro-fs",
  "zakuro-gpu",
 ]
 

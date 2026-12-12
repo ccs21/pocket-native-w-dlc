@@ -73,6 +73,44 @@ pub enum FsError {
     PathNotFound(String),
 }
 
+/// what a ROM window file starts with: the game is a stretch of another
+/// file, a single-game APK keeping it stored, uncompressed, among its assets.
+pub const WINDOW_MAGIC: &[u8] = b"PNROMWINDOW\n";
+
+/// where a ROM's bytes are: the file itself, or for a window file the file
+/// it names, from an offset for a size.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct RomWindow {
+    pub file: PathBuf,
+    pub offset: u64,
+    pub size: Option<u64>,
+}
+
+/// the ROM at path, following a window file:
+///
+/// ```text
+/// PNROMWINDOW
+/// file=/data/app/.../base.apk
+/// offset=1234
+/// size=5678
+/// ```
+pub fn rom_window(path: &Path) -> std::io::Result<RomWindow> {
+    use std::io::Read;
+    let mut head = [0u8; 12];
+    let read = std::fs::File::open(path)?.read(&mut head)?;
+    if head[..read] != *WINDOW_MAGIC {
+        return Ok(RomWindow { file: path.to_path_buf(), offset: 0, size: None });
+    }
+    let text = std::fs::read_to_string(path)?;
+    let value = |key: &str| text.lines().find_map(|line| line.strip_prefix(key)?.strip_prefix('='));
+    let bad = |what: &str| std::io::Error::other(format!("{} is a ROM window without {what}", path.display()));
+    Ok(RomWindow {
+        file: value("file").ok_or_else(|| bad("a file"))?.into(),
+        offset: value("offset").and_then(|n| n.parse().ok()).ok_or_else(|| bad("an offset"))?,
+        size: value("size").and_then(|n| n.parse().ok()),
+    })
+}
+
 /// a memory-mapped ROM file. Games are up to 4 GiB, so nothing is read eagerly.
 pub struct RomImage {
     path: PathBuf,
@@ -82,9 +120,15 @@ pub struct RomImage {
 impl RomImage {
     pub fn open(path: impl AsRef<Path>) -> Result<RomImage, FsError> {
         let path = path.as_ref().to_path_buf();
-        let file = std::fs::File::open(&path)?;
+        let window = rom_window(&path)?;
+        let file = std::fs::File::open(&window.file)?;
+        let mut options = memmap2::MmapOptions::new();
+        options.offset(window.offset);
+        if let Some(size) = window.size {
+            options.len(size as usize);
+        }
         // SAFETY: the ROM is a regular file we only ever read.
-        let map = unsafe { Mmap::map(&file)? };
+        let map = unsafe { options.map(&file)? };
         Ok(RomImage { path, map })
     }
 
@@ -229,3 +273,25 @@ impl Title {
         )
     }
 }
+
+#[cfg(test)]
+mod window_tests {
+    use super::*;
+
+    #[test]
+    fn a_window_maps_its_stretch_of_the_file() {
+        let dir = std::env::temp_dir().join(format!("pn-window-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let apk = dir.join("base 한글.apk");
+        std::fs::write(&apk, b"zip header...GAMEBYTES...central directory").unwrap();
+        let game = dir.join("game.3ds");
+        std::fs::write(&game, format!("PNROMWINDOW\nfile={}\noffset=13\nsize=9\n", apk.display())).unwrap();
+        assert_eq!(RomImage::open(&game).unwrap().data(), b"GAMEBYTES");
+        let plain = dir.join("plain.3ds");
+        std::fs::write(&plain, b"NCSD").unwrap();
+        assert_eq!(rom_window(&plain).unwrap(), RomWindow { file: plain.clone(), offset: 0, size: None });
+        assert_eq!(RomImage::open(&plain).unwrap().data(), b"NCSD");
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
+}
+

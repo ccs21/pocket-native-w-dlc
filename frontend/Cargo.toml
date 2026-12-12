@@ -6,6 +6,7 @@ edition.workspace = true
 license.workspace = true
 
 [dependencies]
+zakuro-fs.workspace = true
 zakuro-common.workspace = true
 zakuro-core.workspace = true
 log.workspace = true

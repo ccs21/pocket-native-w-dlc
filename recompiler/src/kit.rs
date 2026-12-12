@@ -29,6 +29,9 @@ pub struct Kit<'a> {
     /// only the game's own folder, as the Android app takes it, without
     /// the handheld's engine, scripts and titles around it.
     pub game_only: bool,
+    /// the game's add-on content, DLC .cia files, unpacked into the game's
+    /// dlc folder for the engine (engine/core/src/services/dlc.rs).
+    pub dlc: &'a [PathBuf],
     /// how to download a file, where curl isn't there to: an app's or a
     /// page's own way.
     pub fetch: Option<&'a (dyn Fn(&str) -> Result<Vec<u8>, String> + Sync)>,
@@ -253,6 +256,7 @@ pub fn finish(kit: &Kit, prepared: &Prepared, events: &(dyn Fn(Event) + Sync)) -
     for name in ["game.cci", "game.cia", "game.3ds", "game.decrypted.3ds"] {
         let _ = std::fs::remove_file(kit.work.join(name));
     }
+    add_dlc(kit, keys.as_ref(), id, &games.join("dlc"), &say)?;
     let kept = games.join("vertex");
     let _ = std::fs::remove_dir_all(&kept);
     if vertex.join("vertex.txt").is_file() {
@@ -265,6 +269,25 @@ pub fn finish(kit: &Kit, prepared: &Prepared, events: &(dyn Fn(Event) + Sync)) -
         }
     }
     let _ = std::fs::remove_dir_all(kit.work.join("zig-cache"));
+    Ok(())
+}
+
+/// the DLC given unpacked into dir, which holds only those afterwards: a
+/// build without DLC leaves the game none.
+fn add_dlc(kit: &Kit, keys: Option<&Keys>, id: &str, dir: &Path, say: &dyn Fn(String)) -> Result<(), String> {
+    let _ = std::fs::remove_dir_all(dir);
+    if kit.dlc.is_empty() {
+        return Ok(());
+    }
+    // a game's DLC shares its unique id, the low word's middle
+    let game = u64::from_str_radix(id, 16).unwrap_or_default();
+    for file in kit.dlc {
+        say(format!("== adding the DLC {}", file.file_name().unwrap_or_default().to_string_lossy()));
+        let title = decrypt::unpack_dlc(file, dir, keys)?;
+        if (title as u32) >> 8 != (game as u32) >> 8 {
+            say(format!("warning: the DLC {title:016X} may be another game's, this game is {id}"));
+        }
+    }
     Ok(())
 }
 
@@ -611,7 +634,7 @@ mod tests {
             if url.starts_with("https://cdn.jsdelivr.net/") { Ok(b"font".to_vec()) } else { Err("blocked".to_owned()) }
         };
         let none = Path::new("/nonexistent-pocket-native-test");
-        let kit = Kit { rom: none, out: none, kit: none, work: none, precache: false, keys: None, game_only: true, fetch: Some(&fetch) };
+        let kit = Kit { rom: none, out: none, kit: none, work: none, precache: false, keys: None, game_only: true, dlc: &[], fetch: Some(&fetch) };
         assert_eq!(kit.get(FONT_URL).unwrap(), b"font");
         assert_eq!(asked.lock().unwrap()[1], "https://cdn.jsdelivr.net/gh/azahar-emu/azahar@c9e1e946a0b5d30a58ae14dee83c1f203a49622d/externals/open_source_archives/include/shared_font.app.romfs.h");
     }

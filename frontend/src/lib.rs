@@ -73,7 +73,12 @@ fn apply_options(system: &mut System, game: &GameSettings, profile: &Profile, ba
 /// a .3ds/.cci image's title id from its header, 0 for anything else.
 fn title_id_of(path: &str) -> u64 {
     let mut header = [0u8; 0x110];
-    let read = std::fs::File::open(path).and_then(|mut file| std::io::Read::read_exact(&mut file, &mut header));
+    let read = zakuro_fs::rom_window(std::path::Path::new(path)).and_then(|window| {
+        use std::io::{Read, Seek};
+        let mut file = std::fs::File::open(&window.file)?;
+        file.seek(std::io::SeekFrom::Start(window.offset))?;
+        file.read_exact(&mut header)
+    });
     if read.is_err() || &header[0x100..0x104] != b"NCSD" {
         return 0;
     }

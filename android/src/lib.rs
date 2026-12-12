@@ -50,6 +50,11 @@ fn android_main(app: AndroidApp) {
     let _ = std::fs::create_dir_all(&data);
     let _ = std::fs::create_dir_all(own.join("config"));
     set_up(&own, &folder, &data);
+    // a single-game APK's code is its own library, which Android unpacks
+    // nowhere: loaded from the APK, as the "code" extra names it
+    if let Ok(Some(code)) = string_extra(&app, "code") {
+        std::env::set_var("ZAKURO_RECOMPILED", code);
+    }
     std::panic::set_hook(Box::new(|info| {
         log::error!("{info}");
         let _ = std::fs::write("data/panic.txt", info.to_string());
@@ -353,12 +358,17 @@ fn finish(code: i32) {
 
 /// the intent's "game" extra, the folder of the game to play.
 fn game_extra(app: &AndroidApp) -> Result<Option<String>, String> {
+    string_extra(app, "game")
+}
+
+/// one of the intent's string extras.
+fn string_extra(app: &AndroidApp, name: &str) -> Result<Option<String>, String> {
     // SAFETY: the activity's VM and activity, which live as long as the app
     let (vm, activity) = unsafe { (JavaVM::from_raw(app.vm_as_ptr().cast()).map_err(|e| e.to_string())?, JObject::from_raw(app.activity_as_ptr().cast())) };
     let mut env = vm.attach_current_thread_permanently().map_err(|e| e.to_string())?;
     let extra = (|| -> jni::errors::Result<Option<String>> {
         let intent = env.call_method(&activity, "getIntent", "()Landroid/content/Intent;", &[])?.l()?;
-        let key = env.new_string("game")?;
+        let key = env.new_string(name)?;
         let value = env.call_method(&intent, "getStringExtra", "(Ljava/lang/String;)Ljava/lang/String;", &[JValue::Object(&key)])?.l()?;
         if value.is_null() {
             return Ok(None);
