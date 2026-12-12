@@ -52,7 +52,9 @@ public final class SecondScreen implements SurfaceHolder.Callback, View.OnTouchL
         activity.runOnUiThread(new Runnable() {
             @Override
             public void run() {
-                Presentation presentation = new Presentation(activity, target);
+                // a dark theme: what the surface does not cover is black, not white
+                Presentation presentation = new Presentation(activity, target,
+                        android.R.style.Theme_Black_NoTitleBar_Fullscreen);
                 SurfaceView view = new SurfaceView(presentation.getContext());
                 SecondScreen screen = new SecondScreen();
                 view.getHolder().addCallback(screen);
@@ -68,6 +70,17 @@ public final class SecondScreen implements SurfaceHolder.Callback, View.OnTouchL
                     window.getDecorView().setSystemUiVisibility(View.SYSTEM_UI_FLAG_FULLSCREEN
                             | View.SYSTEM_UI_FLAG_HIDE_NAVIGATION
                             | View.SYSTEM_UI_FLAG_IMMERSIVE_STICKY);
+                    window.setBackgroundDrawable(new android.graphics.drawable.ColorDrawable(0xff000000));
+                    // the whole display, the system bars' place too: a
+                    // window keeps out of it by itself, which left a white
+                    // strip that does not answer touches at its bottom
+                    WindowManager.LayoutParams layout = window.getAttributes();
+                    layout.setFitInsetsTypes(0);
+                    layout.setFitInsetsSides(0);
+                    layout.layoutInDisplayCutoutMode = WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_ALWAYS;
+                    layout.width = WindowManager.LayoutParams.MATCH_PARENT;
+                    layout.height = WindowManager.LayoutParams.MATCH_PARENT;
+                    window.setAttributes(layout);
                 }
                 try {
                     presentation.show();
