@@ -84,7 +84,7 @@ public final class Launcher extends Activity {
     private static final int PICK_KEYS = 4;
     /** a shortcut's intent: the game in the "game" extra, played at once. */
     private static final String PLAY_GAME = "io.github.pocketnative.PLAY";
-    private static final String RELEASES = "https://api.github.com/repos/whovian64/pocket-native/releases/latest";
+    private static final String RELEASES = "https://api.github.com/repos/ccs21/pocket-native-w-dlc/releases/latest";
 
     private final List<File> games = new ArrayList<>();
     private GameList list;

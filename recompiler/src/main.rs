@@ -119,10 +119,16 @@ fn main() {
         ["kit", rom, out] => {
             let kit_dir = options.kit.unwrap_or_else(|| PathBuf::from("."));
             let work = options.work.unwrap_or_else(|| build::cache_dir(0).with_file_name("kit"));
+            // the system's temporary folder for nothing the compiler does
+            if let Ok(()) = std::fs::create_dir_all(work.join("temp")) {
+                for name in ["TEMP", "TMP", "TMPDIR"] {
+                    std::env::set_var(name, work.join("temp"));
+                }
+            }
             let kit = kit::Kit { rom: Path::new(rom), out: Path::new(out), kit: &kit_dir, work: &work, precache: options.precache, keys: options.keys.as_deref(), game_only: options.game_only, dlc: &options.dlc,
                 #[cfg(feature = "apk")]
                 apk: options.apk.clone().map(|folder| kit::ApkOut {
-                    template: options.apk_template.clone().unwrap_or_else(|| kit_dir.join("template").join("single-game.apk")),
+                    template: options.apk_template.clone().unwrap_or_else(|| kit_dir.join("bin").join("single-game.apk")),
                     folder,
                     name: options.apk_name.clone(),
                     signing: options.signing.clone().unwrap_or_else(|| kit_dir.join("signing")),

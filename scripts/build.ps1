@@ -17,6 +17,9 @@ param(
     [switch]$Precache,
     [switch]$GameOnly
 )
+# what the kit's programs say comes through to the window as UTF-8, Korean
+# and other names included
+[Console]::OutputEncoding = [System.Text.Encoding]::UTF8
 if ($Precache) { $env:PN_PRECACHE = "1" }
 if ($GameOnly) { $env:PN_GAME_ONLY = "1" }
 

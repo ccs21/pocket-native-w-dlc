@@ -1,10 +1,11 @@
 //! the kit's scripts run from the window: a build, a rebuild of every game,
 //! an update, their lines read as they come for the progress they tell.
 
+use std::collections::VecDeque;
 use std::io::{BufRead, BufReader, Write};
 use std::path::{Path, PathBuf};
 use std::process::{Child, Command, Stdio};
-use std::sync::mpsc::{channel, Receiver};
+use std::sync::mpsc::{channel, Receiver, Sender};
 
 #[derive(Clone, Copy, PartialEq)]
 pub enum Kind {
@@ -22,6 +23,7 @@ pub enum Stage {
     Recompiling(u32, u32),
     Packing,
     Done,
+    Failed,
 }
 
 pub struct GameProgress {
@@ -30,9 +32,32 @@ pub struct GameProgress {
     pub stage: Stage,
 }
 
+/// a game for a build on this PC, with what goes with it.
+pub struct GameBuild {
+    pub rom: PathBuf,
+    pub dlc: Vec<PathBuf>,
+    /// the APK's name under its icon, the game's own when none.
+    pub name: Option<String>,
+}
+
+/// how the kit's own build goes: its options, the same for every game.
+pub struct BuildOptions<'a> {
+    pub out: &'a Path,
+    pub keys: Option<&'a Path>,
+    pub precache: bool,
+    pub game_only: bool,
+    /// APKs for Android into the build folder, in place of the card's folder.
+    pub apk: bool,
+}
+
 pub struct Job {
     pub kind: Kind,
     child: Child,
+    /// the commands still to run after this one, one a game for a build on
+    /// this PC, and whether all so far went through.
+    queue: VecDeque<Command>,
+    all_ok: bool,
+    send: Sender<String>,
     /// the kit and the build folder, for a cancel to put back what the
     /// script moved aside.
     #[cfg(windows)]
@@ -69,13 +94,12 @@ pub fn kit_root() -> Result<PathBuf, String> {
 /// path length, path, mode and size, then its bytes.
 static PACK: &[u8] = include_bytes!(concat!(env!("OUT_DIR"), "/kit.pack"));
 
-/// the kit the program carries, in the user's data folder, unpacked again
-/// when the program carries another. Its games go to a Pocket Native folder
-/// in the user's own, where the kit didn't say otherwise before.
+/// the kit the program carries, unpacked beside the program, in a folder
+/// of its own, again when the program carries another. Nothing goes in the
+/// user's data folders: the games go in the kit's build folder.
 fn unpack() -> std::io::Result<PathBuf> {
-    let var = |name: &str| std::env::var_os(name).map(PathBuf::from).ok_or_else(|| std::io::Error::other(format!("{name} isn't set")));
-    let (data, home) = if cfg!(windows) { (var("LOCALAPPDATA")?.join("Pocket Native"), var("USERPROFILE")?) } else { (var("XDG_DATA_HOME").or_else(|_| var("HOME").map(|home| home.join(".local/share")))?.join("pocket-native"), var("HOME")?) };
-    let kit = data.join("kit");
+    let exe = std::env::var_os("APPIMAGE").map(PathBuf::from).or_else(|| std::env::current_exe().ok()).ok_or_else(|| std::io::Error::other("where the program is isn't known"))?;
+    let kit = exe.parent().ok_or_else(|| std::io::Error::other("the program has no folder"))?.join("Pocket Native kit");
     let stamp = {
         use std::hash::{Hash, Hasher};
         let mut hasher = std::hash::DefaultHasher::new();
@@ -86,11 +110,52 @@ fn unpack() -> std::io::Result<PathBuf> {
         return Ok(kit);
     }
     unpack_into(PACK, &kit)?;
-    if !kit.join("kit.txt").exists() {
-        std::fs::write(kit.join("kit.txt"), format!("out={}\n", home.join("Pocket Native").display()))?;
-    }
     std::fs::write(kit.join(".pack"), stamp)?;
     Ok(kit)
+}
+
+/// the kit's own places for what it keeps and what it throws away: cache/
+/// and temp/ in its folder, nothing in the user's data folders or the
+/// system's temporary one. temp/ starts empty, what a run that stopped short
+/// left there going first, and the programs the kit runs are told to use it.
+pub fn set_up_places(kit: &Path) -> Result<(), String> {
+    let temp = kit.join("temp");
+    let _ = std::fs::remove_dir_all(&temp);
+    let made = std::fs::create_dir_all(&temp).and_then(|()| std::fs::create_dir_all(kit.join("cache"))).and_then(|()| std::fs::write(temp.join(".writable"), b""));
+    if let Err(error) = made {
+        return Err(format!("The kit's folder can't be written to ({error}). Move the whole kit folder somewhere you can write, such as your Desktop or D:\\Games, not Program Files, and start it from there."));
+    }
+    for name in ["TEMP", "TMP", "TMPDIR"] {
+        std::env::set_var(name, &temp);
+    }
+    // PowerShell's cache of the commands it found, which it keeps in
+    // AppData otherwise
+    std::env::set_var("PSModuleAnalysisCachePath", kit.join("cache").join("powershell").join("ModuleAnalysisCache"));
+    Ok(())
+}
+
+/// what a build left in its work folder, gone, the downloads it keeps for
+/// the next one staying; and temp/ emptied.
+pub fn clean_up(kit: &Path) {
+    let work = work_dir(kit);
+    const KEPT: [&str; 4] = ["shared_font.bin", "mii_parts.dat", "mii_placeholder.dat", "kit"];
+    for entry in std::fs::read_dir(&work).into_iter().flatten().flatten() {
+        if KEPT.iter().any(|kept| entry.file_name() == *kept) {
+            continue;
+        }
+        let path = entry.path();
+        let _ = if path.is_dir() { std::fs::remove_dir_all(&path) } else { std::fs::remove_file(&path) };
+    }
+    let temp = kit.join("temp");
+    for entry in std::fs::read_dir(&temp).into_iter().flatten().flatten().filter(|entry| entry.file_name() != ".writable") {
+        let path = entry.path();
+        let _ = if path.is_dir() { std::fs::remove_dir_all(&path) } else { std::fs::remove_file(&path) };
+    }
+}
+
+/// where the kit's own build works, in its cache folder.
+pub fn work_dir(kit: &Path) -> PathBuf {
+    kit.join("cache").join("work")
 }
 
 fn unpack_into(mut pack: &[u8], kit: &Path) -> std::io::Result<()> {
@@ -163,7 +228,134 @@ fn command(kit: &Path, kind: Kind, out: &Path, keys: Option<&Path>, precache: bo
     command
 }
 
+/// the C compiler the kit's build uses on this PC, where toolchain.sh or
+/// toolchain.ps1 puts it.
+fn zig(kit: &Path) -> PathBuf {
+    let name = if cfg!(windows) {
+        "zig-windows-x86_64-0.13.0"
+    } else if cfg!(target_arch = "aarch64") {
+        "zig-linux-aarch64-0.13.0"
+    } else {
+        "zig-linux-x86_64-0.13.0"
+    };
+    kit.join("toolchain").join(name).join(if cfg!(windows) { "zig.exe" } else { "zig" })
+}
+
+/// a command with its output read by the window, and no window of its own.
+fn piped(mut command: Command, kit: &Path) -> Command {
+    command.current_dir(kit).stdin(Stdio::null()).stdout(Stdio::piped()).stderr(Stdio::piped());
+    #[cfg(windows)]
+    {
+        use std::os::windows::process::CommandExt;
+        command.creation_flags(0x0800_0000);
+    }
+    #[cfg(unix)]
+    {
+        use std::os::unix::process::CommandExt;
+        command.process_group(0);
+    }
+    command
+}
+
+/// the keys a game takes: the ones chosen, else the aes_keys.txt beside it
+/// or in the kit, as build.sh finds them.
+fn keys_for(kit: &Path, rom: &Path, keys: Option<&Path>) -> Option<PathBuf> {
+    keys.map(Path::to_path_buf).or_else(|| [rom.parent().map(|dir| dir.join("aes_keys.txt")), Some(kit.join("aes_keys.txt"))].into_iter().flatten().find(|keys| keys.is_file()))
+}
+
+/// the commands of a build on this PC: the compiler fetched if it isn't
+/// there, then 3dsrecomp for each game, with its DLC and its APK.
+fn native_commands(kit: &Path, options: &BuildOptions, games: &[GameBuild]) -> VecDeque<Command> {
+    let mut commands = VecDeque::new();
+    let zig = zig(kit);
+    if !zig.is_file() {
+        let toolchain = if cfg!(windows) {
+            let mut command = Command::new("powershell");
+            command.args(["-NoProfile", "-ExecutionPolicy", "Bypass", "-File"]).arg(kit.join("scripts").join("toolchain.ps1"));
+            command
+        } else {
+            let mut command = Command::new("bash");
+            command.arg(kit.join("scripts").join("toolchain.sh"));
+            command
+        };
+        commands.push_back(piped(toolchain, kit));
+    }
+    let recomp = kit.join("bin").join(if cfg!(windows) { "3dsrecomp.exe" } else { "3dsrecomp" });
+    for game in games {
+        let mut command = Command::new(&recomp);
+        command.arg("kit").arg(&game.rom).arg(options.out).arg("--kit").arg(kit).arg("--work").arg(work_dir(kit));
+        if let Some(keys) = keys_for(kit, &game.rom, options.keys) {
+            command.arg("--keys").arg(keys);
+        }
+        if options.precache {
+            command.arg("--precache");
+        }
+        if options.game_only && !options.apk {
+            command.arg("--game-only");
+        }
+        for dlc in &game.dlc {
+            command.arg("--dlc").arg(dlc);
+        }
+        if options.apk {
+            command.arg("--apk").arg(options.out);
+            if let Some(name) = game.name.as_deref().filter(|name| !name.trim().is_empty()) {
+                command.arg("--apk-name").arg(name);
+            }
+        }
+        command.env("RECOMP_TARGET", "aarch64-linux-gnu").env("CC", &zig).env("RECOMP_A64", "1").env("RECOMP_CFLAGS", "-DRECOMP_FASTMEM");
+        commands.push_back(piped(command, kit));
+    }
+    commands
+}
+
+/// a child's output, a line at a time, to send.
+fn read_lines(child: &mut Child, send: &Sender<String>) {
+    for stream in [child.stdout.take().map(|s| Box::new(s) as Box<dyn std::io::Read + Send>), child.stderr.take().map(|s| Box::new(s) as Box<dyn std::io::Read + Send>)].into_iter().flatten() {
+        let send = send.clone();
+        std::thread::spawn(move || {
+            let mut reader = BufReader::new(stream);
+            let mut buffer = Vec::new();
+            while reader.read_until(b'\n', &mut buffer).is_ok_and(|n| n > 0) {
+                for part in String::from_utf8_lossy(&buffer).split('\r') {
+                    let line = part.trim_end().to_owned();
+                    if !line.is_empty() && send.send(line).is_err() {
+                        return;
+                    }
+                }
+                buffer.clear();
+            }
+        });
+    }
+}
+
 impl Job {
+    /// a build on this PC, the kit's programs run for each game straight
+    /// from the window, with what scripts/build.sh can't give them: each
+    /// game's DLC and APK.
+    pub fn start_native(kit: &Path, options: &BuildOptions, games: &[GameBuild]) -> std::io::Result<Job> {
+        std::fs::create_dir_all(work_dir(kit))?;
+        std::fs::create_dir_all(options.out)?;
+        let mut queue = native_commands(kit, options, games);
+        let mut child = queue.pop_front().ok_or_else(|| std::io::Error::other("no game to build"))?.spawn()?;
+        let (send, lines) = channel();
+        read_lines(&mut child, &send);
+        Ok(Job {
+            kind: Kind::Build,
+            child,
+            queue,
+            all_ok: true,
+            send,
+            #[cfg(windows)]
+            places: (kit.to_path_buf(), options.out.to_path_buf()),
+            lines,
+            log: Vec::new(),
+            file: std::fs::File::create(options.out.join("pocket-native-kit-log.txt")).ok(),
+            games: Vec::new(),
+            expected: games.len(),
+            finished: None,
+        })
+    }
+
     pub fn start(kit: &Path, kind: Kind, out: &Path, keys: Option<&Path>, precache: bool, game_only: bool, roms: &[PathBuf]) -> std::io::Result<Job> {
         let mut child = command(kit, kind, out, keys, precache, game_only, roms).spawn()?;
         let (send, lines) = channel();
@@ -188,6 +380,9 @@ impl Job {
         Ok(Job {
             kind,
             child,
+            queue: VecDeque::new(),
+            all_ok: true,
+            send,
             #[cfg(windows)]
             places: (kit.to_path_buf(), out.to_path_buf()),
             lines,
@@ -215,10 +410,31 @@ impl Job {
         }
         if self.finished.is_none() {
             if let Ok(Some(status)) = self.child.try_wait() {
-                self.finished = Some(status.success());
-                if status.success() {
-                    for game in &mut self.games {
-                        game.stage = Stage::Done;
+                if !status.success() {
+                    self.all_ok = false;
+                    if let Some(game) = self.games.last_mut() {
+                        game.stage = Stage::Failed;
+                    }
+                }
+                // the next game, the others going on past one that failed
+                let next = self.queue.pop_front().map(|mut command| command.spawn());
+                match next {
+                    Some(Ok(mut child)) => {
+                        read_lines(&mut child, &self.send);
+                        self.child = child;
+                    }
+                    Some(Err(error)) => {
+                        self.log.push(format!("could not start the next game's build, {error}"));
+                        self.queue.clear();
+                        self.finished = Some(false);
+                    }
+                    None => {
+                        self.finished = Some(self.all_ok);
+                        for game in self.games.iter_mut().filter(|game| game.stage != Stage::Failed) {
+                            if self.all_ok || game.stage != Stage::Waiting {
+                                game.stage = Stage::Done;
+                            }
+                        }
                     }
                 }
                 changed = true;
@@ -243,7 +459,7 @@ impl Job {
                 Some(Stage::Tools)
             } else if rest.starts_with("recompiling") {
                 Some(Stage::Recompiling(0, 0))
-            } else if rest.starts_with("putting Pocket Native together") || rest.starts_with("finding the game's shaders") {
+            } else if rest.starts_with("putting Pocket Native together") || rest.starts_with("finding the game's shaders") || rest.starts_with("making the APK") || rest.starts_with("adding the DLC") {
                 Some(Stage::Packing)
             } else if rest.starts_with("done") {
                 Some(Stage::Done)
@@ -261,6 +477,11 @@ impl Job {
         }
     }
 
+    /// whether the build made APKs, which it says in its log.
+    pub fn made_apks(&self) -> bool {
+        self.log.iter().any(|line| line.starts_with("== APK: "))
+    }
+
     /// how far the whole job is, from 0 to 1.
     pub fn fraction(&self) -> f32 {
         if self.finished == Some(true) {
@@ -272,6 +493,7 @@ impl Job {
     }
 
     pub fn cancel(&mut self) {
+        self.queue.clear();
         #[cfg(unix)]
         {
             let _ = Command::new("kill").args(["-TERM", &format!("-{}", self.child.id())]).status();
@@ -318,7 +540,7 @@ pub fn stage_fraction(stage: &Stage) -> f32 {
         Stage::Recompiling(done, of) if *of > 0 => 0.1 + 0.8 * *done as f32 / *of as f32,
         Stage::Recompiling(..) => 0.1,
         Stage::Packing => 0.92,
-        Stage::Done => 1.0,
+        Stage::Done | Stage::Failed => 1.0,
     }
 }
 
@@ -331,6 +553,7 @@ pub fn stage_text(stage: &Stage) -> String {
         Stage::Recompiling(..) => "recompiling".into(),
         Stage::Packing => "putting it together".into(),
         Stage::Done => "done".into(),
+        Stage::Failed => "failed, the log says why".into(),
     }
 }
 
@@ -422,7 +645,8 @@ mod tests {
     fn job_reading(lines: &[&str]) -> Job {
         let child = Command::new("true").spawn().expect("true runs");
         let (_send, receiver) = channel();
-        let mut job = Job { kind: Kind::Build, child, lines: receiver, log: Vec::new(), games: Vec::new(), expected: 2, finished: None, file: None };
+        let (send, receiver) = (_send, receiver);
+        let mut job = Job { kind: Kind::Build, child, queue: VecDeque::new(), all_ok: true, send, lines: receiver, log: Vec::new(), games: Vec::new(), expected: 2, finished: None, file: None };
         for line in lines {
             job.read(line);
         }

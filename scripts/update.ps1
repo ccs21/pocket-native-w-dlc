@@ -10,7 +10,7 @@ param(
 )
 
 $repo = Split-Path -Parent $PSScriptRoot
-$releases = if ($env:POCKET_NATIVE_RELEASES) { $env:POCKET_NATIVE_RELEASES } else { "https://api.github.com/repos/whovian64/pocket-native/releases/latest" }
+$releases = if ($env:POCKET_NATIVE_RELEASES) { $env:POCKET_NATIVE_RELEASES } else { "https://api.github.com/repos/ccs21/pocket-native-w-dlc/releases/latest" }
 $headers = @{ "User-Agent" = "pocket-native" }
 [Net.ServicePointManager]::SecurityProtocol = [Net.ServicePointManager]::SecurityProtocol -bor [Net.SecurityProtocolType]::Tls12
 

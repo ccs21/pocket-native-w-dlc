@@ -9,7 +9,7 @@
 set -euo pipefail
 
 repo="$(cd "$(dirname "$0")/.." && pwd)"
-releases="${POCKET_NATIVE_RELEASES:-https://api.github.com/repos/whovian64/pocket-native/releases/latest}"
+releases="${POCKET_NATIVE_RELEASES:-https://api.github.com/repos/ccs21/pocket-native-w-dlc/releases/latest}"
 check="" out="$repo/build" wait=""
 while [ $# -gt 0 ]; do
     case "$1" in

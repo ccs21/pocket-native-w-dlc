@@ -11,7 +11,7 @@ use std::sync::mpsc::{channel, Receiver, TryRecvError};
 
 use eframe::egui;
 use games::Game;
-use jobs::{Engine, Job, Kind};
+use jobs::{BuildOptions, Engine, GameBuild, Job, Kind};
 
 const LOGO: &[u8] = include_bytes!("../../assets/logo/colour.rgba");
 
@@ -44,6 +44,11 @@ struct Saved {
     keys: Option<PathBuf>,
     precache: bool,
     game_only: bool,
+    /// APKs for Android, one a game, in place of the card's folder.
+    apk: bool,
+    /// the names given to games' APKs, by title id, beside the kit in
+    /// names.txt.
+    names: std::collections::BTreeMap<u64, String>,
 }
 
 impl Saved {
@@ -55,6 +60,15 @@ impl Saved {
             keys: value("keys=").or_else(|| Some(kit.join("aes_keys.txt")).filter(|keys| keys.is_file())),
             precache: text.lines().any(|line| line == "precache=1"),
             game_only: text.lines().any(|line| line == "game_only=1"),
+            apk: !text.lines().any(|line| line == "apk=0"),
+            names: std::fs::read_to_string(kit.join("names.txt"))
+                .unwrap_or_default()
+                .lines()
+                .filter_map(|line| {
+                    let (id, name) = line.split_once('\t')?;
+                    Some((u64::from_str_radix(id, 16).ok()?, name.to_owned()))
+                })
+                .collect(),
         }
     }
 
@@ -69,7 +83,12 @@ impl Saved {
         if self.game_only {
             text += "game_only=1\n";
         }
+        if !self.apk {
+            text += "apk=0\n";
+        }
         let _ = std::fs::write(kit.join("kit.txt"), text);
+        let names: String = self.names.iter().filter(|(_, name)| !name.trim().is_empty()).map(|(id, name)| format!("{id:016X}\t{}\n", name.replace(['\t', '\n'], " "))).collect();
+        let _ = std::fs::write(kit.join("names.txt"), names);
     }
 }
 
@@ -78,6 +97,8 @@ enum Picked {
     Out(PathBuf),
     Keys(PathBuf),
     Games(Vec<PathBuf>),
+    /// a game's DLC, by its place in the list.
+    Dlc(usize, Vec<PathBuf>),
 }
 
 struct App {
@@ -104,6 +125,7 @@ struct App {
 impl App {
     fn new(cc: &eframe::CreationContext, kit: PathBuf, problem: Option<String>) -> App {
         cc.egui_ctx.set_theme(egui::ThemePreference::Dark);
+        korean_font(&cc.egui_ctx);
         let (send, newer) = channel();
         let checking = kit.clone();
         std::thread::spawn(move || drop(send.send(jobs::newer_version(&checking))));
@@ -125,6 +147,11 @@ impl App {
             message: problem,
             picking: None,
         };
+        if app.message.is_none() {
+            if let Err(problem) = jobs::set_up_places(&app.kit) {
+                app.message = Some(problem);
+            }
+        }
         if app.message.is_none() && !app.kit.join("scripts").join("build.sh").is_file() {
             app.message = Some("No Pocket Native kit around this program: put it in the kit's folder, beside its scripts folder.".into());
         }
@@ -162,6 +189,28 @@ impl App {
 
     fn start(&mut self, kind: Kind) {
         let roms: Vec<PathBuf> = self.games.iter().filter(|game| game.selected).map(|game| game.path.clone()).collect();
+        // the kit's own programs build each game here, with its DLC and APK
+        if kind == Kind::Build && self.engine == Some(Engine::Native) {
+            let games: Vec<GameBuild> = self
+                .games
+                .iter()
+                .filter(|game| game.selected)
+                .map(|game| GameBuild { rom: game.path.clone(), dlc: game.dlc.clone(), name: game.id.and_then(|id| self.saved.names.get(&id).cloned()) })
+                .collect();
+            let options = BuildOptions { out: &self.saved.out, keys: self.saved.keys.as_deref(), precache: self.saved.precache, game_only: self.saved.game_only, apk: self.saved.apk };
+            match Job::start_native(&self.kit, &options, &games) {
+                Ok(job) => {
+                    self.job = Some(job);
+                    self.message = None;
+                }
+                Err(error) => self.message = Some(format!("Could not start the build: {error}")),
+            }
+            return;
+        }
+        if kind == Kind::Build && (self.saved.apk || self.games.iter().any(|game| game.selected && !game.dlc.is_empty())) {
+            self.message = Some("APKs and DLC need the kit's own programs, in its bin folder: a container build has neither.".into());
+            return;
+        }
         match Job::start(&self.kit, kind, &self.saved.out, self.saved.keys.as_deref(), self.saved.precache, self.saved.game_only, &roms) {
             Ok(job) => {
                 self.job = Some(job);
@@ -187,6 +236,17 @@ impl App {
 }
 
 impl eframe::App for App {
+    /// a build still going stops with the window, and what it left goes.
+    fn on_exit(&mut self, _gl: Option<&eframe::glow::Context>) {
+        if let Some(job) = &mut self.job {
+            if job.finished.is_none() {
+                job.cancel();
+            }
+        }
+        jobs::clean_up(&self.kit);
+        let _ = std::fs::remove_dir_all(self.kit.join("temp"));
+    }
+
     fn ui(&mut self, ui: &mut egui::Ui, _frame: &mut eframe::Frame) {
         let ctx = ui.ctx().clone();
         let dropped: Vec<PathBuf> = ctx.input(|input| input.raw.dropped_files.iter().map(|file| file.path().to_path_buf()).collect());
@@ -217,6 +277,15 @@ impl eframe::App for App {
                     self.saved.store(&self.kit);
                 }
                 Some(Picked::Games(paths)) => self.add(paths),
+                Some(Picked::Dlc(index, files)) => {
+                    if let Some(game) = self.games.get_mut(index) {
+                        for file in files {
+                            if !game.dlc.contains(&file) {
+                                game.dlc.push(file);
+                            }
+                        }
+                    }
+                }
                 None => {}
             }
         }
@@ -234,7 +303,11 @@ impl eframe::App for App {
             }
         }
         if let Some(job) = &mut self.job {
+            let was_running = job.finished.is_none();
             job.poll();
+            if was_running && job.finished.is_some() {
+                jobs::clean_up(&self.kit);
+            }
             if job.finished == Some(true) && job.kind == Kind::Update {
                 self.update = Some(Ok(None));
             }
@@ -329,14 +402,25 @@ impl eframe::App for App {
                     self.pick(&ctx, || rfd::FileDialog::new().add_filter("aes_keys.txt", &["txt"]).pick_file().map(Picked::Keys));
                 }
             });
-            let precache = egui::Checkbox::new(&mut self.saved.precache, "Precache shaders");
-            let hint = "Works out the shaders a game's 3D models need from its files, for the handheld to build the first time the game starts instead of while you play. That first start takes longer. Shaders it can't work out are built as the game needs them, as before.";
-            if ui.add_enabled(idle, precache).on_hover_text(hint).changed() {
-                self.saved.store(&self.kit);
-            }
+            ui.horizontal(|ui| {
+                let apk = egui::Checkbox::new(&mut self.saved.apk, "Make APKs for Android (one a game)");
+                let hint = "Each game becomes an APK of its own, in the build folder, to install on a phone or an Android handheld: its icon starts the game straight away. Signed with your own key, made the first time in the kit's signing folder: keep it, an APK signed with another key won't install over the game, saves and all. The APK holds your game: for your own devices only, don't share it.";
+                if ui.add_enabled(idle, apk).on_hover_text(hint).changed() {
+                    self.saved.store(&self.kit);
+                }
+                ui.label(egui::RichText::new("안드로이드용 APK로 만들기").weak());
+            });
+            ui.horizontal(|ui| {
+                let precache = egui::Checkbox::new(&mut self.saved.precache, "Precache shaders");
+                let hint = "Works out the shaders a game's 3D models need from its files, for the handheld to build the first time the game starts instead of while you play. That first start takes longer. Shaders it can't work out are built as the game needs them, as before. On a low-end device, turn this on.";
+                if ui.add_enabled(idle, precache).on_hover_text(hint).changed() {
+                    self.saved.store(&self.kit);
+                }
+                ui.label(egui::RichText::new("저사양 기기에서 쓸 거라면 켜 주세요: 첫 실행 때 한 번 몇 분 기다리는 대신, 게임 중 끊김이 줄어듭니다.").weak());
+            });
             let game_only = egui::Checkbox::new(&mut self.saved.game_only, "Build games only");
-            let hint = "For a handheld or the Android app that already has Pocket Native: the build has just the games, without Pocket Native itself. Copy the \"Pocket Native\" folder it makes over the one you have; the games go in beside the ones there.";
-            if ui.add_enabled(idle, game_only).on_hover_text(hint).changed() {
+            let hint = "For a handheld or the Android app that already has Pocket Native: the build has just the games, without Pocket Native itself. Copy the \"Pocket Native\" folder it makes over the one you have; the games go in beside the ones there. An APK always has both.";
+            if ui.add_enabled(idle && !self.saved.apk, game_only).on_hover_text(hint).changed() {
                 self.saved.store(&self.kit);
             }
             ui.add_space(4.0);
@@ -390,9 +474,10 @@ impl eframe::App for App {
                 return;
             }
             let running = self.running();
+            let (apk, mut names_changed, mut dlc_for) = (self.saved.apk, false, None);
             egui::ScrollArea::vertical().auto_shrink([false; 2]).show(ui, |ui| {
-                egui::Grid::new("games").num_columns(4).spacing([12.0, 6.0]).striped(true).show(ui, |ui| {
-                    for (game, icon) in self.games.iter_mut().zip(&self.icons) {
+                egui::Grid::new("games").num_columns(5).spacing([12.0, 6.0]).striped(true).show(ui, |ui| {
+                    for (index, (game, icon)) in self.games.iter_mut().zip(&self.icons).enumerate() {
                         ui.add_enabled(!running, egui::Checkbox::without_text(&mut game.selected));
                         match icon {
                             Some(icon) => ui.image((icon.id(), egui::vec2(32.0, 32.0))),
@@ -407,6 +492,32 @@ impl eframe::App for App {
                                 detail += " · encrypted, needs your console's keys";
                             }
                             ui.label(egui::RichText::new(detail).weak().small());
+                            if apk {
+                                if let Some(id) = game.id {
+                                    ui.horizontal(|ui| {
+                                        ui.label(egui::RichText::new("App name").small());
+                                        let name = self.saved.names.entry(id).or_default();
+                                        let edit = egui::TextEdit::singleline(name).hint_text("the game's own, as on the 3DS").desired_width(260.0);
+                                        names_changed |= ui.add_enabled(!running, edit).on_hover_text("The name under the APK's icon. Empty: the game's own name from its home-menu data, Korean first.").changed();
+                                        if !name.is_empty() && ui.add_enabled(!running, egui::Button::new("↺").small()).on_hover_text("Back to the game's own name").clicked() {
+                                            name.clear();
+                                            names_changed = true;
+                                        }
+                                    });
+                                }
+                            }
+                            ui.horizontal(|ui| {
+                                if ui.add_enabled(!running, egui::Button::new(format!("DLC… ({})", game.dlc.len())).small()).on_hover_text("Add the game's DLC, .cia files: the build unpacks them for the game to find").clicked() {
+                                    dlc_for = Some(index);
+                                }
+                                if !game.dlc.is_empty() {
+                                    let names: Vec<String> = game.dlc.iter().map(|path| path.file_name().unwrap_or_default().to_string_lossy().into_owned()).collect();
+                                    ui.label(egui::RichText::new(names.join(", ")).weak().small());
+                                    if ui.add_enabled(!running, egui::Button::new("×").small()).on_hover_text("No DLC for this game").clicked() {
+                                        game.dlc.clear();
+                                    }
+                                }
+                            });
                         });
                         match &game.status {
                             Some(status) => ui.colored_label(status_color(status), status).on_hover_text("From the compatibility list"),
@@ -416,6 +527,12 @@ impl eframe::App for App {
                     }
                 });
             });
+            if names_changed {
+                self.saved.store(&self.kit);
+            }
+            if let Some(index) = dlc_for {
+                self.pick(&ctx, move || rfd::FileDialog::new().add_filter("DLC (.cia)", &["cia"]).pick_files().map(|files| Picked::Dlc(index, files)));
+            }
         });
     }
 }
@@ -442,6 +559,7 @@ fn progress(ui: &mut egui::Ui, job: &Job, show_log: &mut bool) {
         None => what.to_owned(),
         Some(true) => match job.kind {
             Kind::Update => "Updated. Copy the Pocket Native folder onto your card again.".into(),
+            _ if job.made_apks() => "Done. The APKs are in the build folder: copy one to the phone or handheld and open it to install.".into(),
             _ => "Done. Copy the Pocket Native folder onto your handheld's card.".into(),
         },
         Some(false) => "Stopped with an error, the log below says where.".into(),
@@ -478,4 +596,30 @@ fn open(folder: &Path) {
     let _ = std::fs::create_dir_all(folder);
     let opener = if cfg!(windows) { "explorer" } else { "xdg-open" };
     let _ = std::process::Command::new(opener).arg(folder).spawn();
+}
+
+/// a font with Hangul after egui's own, the system's, for Korean names of
+/// games and folders: Malgun Gothic on Windows, Noto Sans CJK, Nanum or
+/// another on Linux. Nothing is kept or copied, the file is only read.
+fn korean_font(ctx: &egui::Context) {
+    let candidates: &[&str] = if cfg!(windows) {
+        &["C:\\Windows\\Fonts\\malgun.ttf", "C:\\Windows\\Fonts\\gulim.ttc"]
+    } else {
+        &[
+            "/usr/share/fonts/opentype/noto/NotoSansCJK-Regular.ttc",
+            "/usr/share/fonts/noto-cjk/NotoSansCJK-Regular.ttc",
+            "/usr/share/fonts/google-noto-cjk/NotoSansCJK-Regular.ttc",
+            "/usr/share/fonts/truetype/nanum/NanumGothic.ttf",
+            "/usr/share/fonts/nanum/NanumGothic.ttf",
+            "/usr/share/fonts/truetype/unfonts-core/UnDotum.ttf",
+        ]
+    };
+    let windows_fonts = std::env::var_os("WINDIR").map(|dir| PathBuf::from(dir).join("Fonts").join("malgun.ttf"));
+    let Some(bytes) = windows_fonts.into_iter().chain(candidates.iter().map(PathBuf::from)).find_map(|path| std::fs::read(path).ok()) else { return };
+    let mut fonts = egui::FontDefinitions::default();
+    fonts.font_data.insert("korean".into(), std::sync::Arc::new(egui::FontData::from_owned(bytes)));
+    for family in [egui::FontFamily::Proportional, egui::FontFamily::Monospace] {
+        fonts.families.entry(family).or_default().push("korean".into());
+    }
+    ctx.set_fonts(fonts);
 }

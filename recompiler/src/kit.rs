@@ -16,7 +16,7 @@ const MII_URL: &str = "https://raw.githubusercontent.com/azahar-emu/azahar/c9e1e
 /// where a game's APK goes, and what it's made from.
 #[cfg(feature = "apk")]
 pub struct ApkOut {
-    /// the release's single-game template, scripts/android/make_template.sh's.
+    /// the release's single-game template, scripts/android/make_template.sh, bin/single-game.apk in a release
     pub template: PathBuf,
     /// the folder the APK goes in.
     pub folder: PathBuf,

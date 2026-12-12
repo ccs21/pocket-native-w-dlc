@@ -220,17 +220,11 @@ pub fn hints(program_id: u64) -> Vec<u32> {
         .collect()
 }
 
-/// where build works on a title whose library it installs.
+/// where build works on a title whose library it installs: cache/ beside
+/// the program, which keeps nothing anywhere else on the PC.
 pub fn cache_dir(program_id: u64) -> PathBuf {
-    let var = |name: &str| std::env::var_os(name).filter(|value| !value.is_empty()).map(PathBuf::from);
-    let base = if cfg!(windows) {
-        var("LOCALAPPDATA")
-    } else if cfg!(target_os = "macos") {
-        var("HOME").map(|home| home.join("Library/Caches"))
-    } else {
-        var("XDG_CACHE_HOME").or_else(|| var("HOME").map(|home| home.join(".cache")))
-    };
-    base.unwrap_or_else(std::env::temp_dir).join("3dsrecomp").join(format!("{program_id:016X}"))
+    let beside = std::env::current_exe().ok().and_then(|exe| exe.parent().map(|dir| dir.join("cache")));
+    beside.unwrap_or_else(|| PathBuf::from("cache")).join("3dsrecomp").join(format!("{program_id:016X}"))
 }
 
 /// copies the library to where hosts look for it, under another name first

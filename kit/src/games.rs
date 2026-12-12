@@ -21,6 +21,8 @@ pub struct Game {
     /// 48x48 RGBA, from a decrypted game's icon data.
     pub icon: Option<Vec<u8>>,
     pub selected: bool,
+    /// its DLC, .cia files the build unpacks beside it.
+    pub dlc: Vec<PathBuf>,
 }
 
 pub fn is_game(path: &Path) -> bool {
@@ -58,7 +60,7 @@ pub fn detect(path: &Path, kit: &Path, list: &[(String, String)]) -> Game {
         .or_else(|| smdh.as_ref().map(|(name, _)| name.clone()))
         .unwrap_or_else(|| path.file_stem().map_or_else(String::new, |s| s.to_string_lossy().into_owned()));
     let status = status_of(&name, list);
-    Game { path: path.to_path_buf(), id, name, size, status, encrypted, icon: smdh.map(|(_, icon)| icon), selected: true }
+    Game { path: path.to_path_buf(), id, name, size, status, encrypted, icon: smdh.map(|(_, icon)| icon), selected: true, dlc: Vec::new() }
 }
 
 /// the title id and the executable's header with where it starts, for a
@@ -86,7 +88,7 @@ fn header(path: &Path) -> (Option<u64>, Option<(NcchHeader, u64)>) {
     }
 }
 
-/// the English name and the big icon in a decrypted game's icon data.
+/// the home menu's name and the big icon in a decrypted game's icon data.
 fn smdh(path: &Path, header: &NcchHeader, offset: u64) -> Option<(String, Vec<u8>)> {
     let image = RomImage::open(path).ok()?;
     let data = image.data();
@@ -98,10 +100,14 @@ fn smdh(path: &Path, header: &NcchHeader, offset: u64) -> Option<(String, Vec<u8
     if &icon[0..4] != b"SMDH" {
         return None;
     }
-    // English is the second of the sixteen titles, its short name first
-    let short = &icon[0x8 + 0x200..0x8 + 0x200 + 0x80];
-    let units: Vec<u16> = short.chunks_exact(2).map(|c| u16::from_le_bytes([c[0], c[1]])).take_while(|&u| u != 0).collect();
-    let name = String::from_utf16_lossy(&units).replace('\n', " ");
+    // of the sixteen titles, Korean's (the eighth), else Japanese's (the
+    // first), English's (the second) or any: each its short name first
+    let title = |language: usize| {
+        let short = &icon[0x8 + language * 0x200..0x8 + language * 0x200 + 0x80];
+        let units: Vec<u16> = short.chunks_exact(2).map(|c| u16::from_le_bytes([c[0], c[1]])).take_while(|&u| u != 0).collect();
+        Some(String::from_utf16_lossy(&units).replace('\n', " ").trim().to_owned()).filter(|name| !name.is_empty())
+    };
+    let name = [7, 0, 1].into_iter().chain(0..16).find_map(title).unwrap_or_default();
     Some((name, decode_icon(&icon[0x24C0..0x24C0 + 48 * 48 * 2])))
 }
 
