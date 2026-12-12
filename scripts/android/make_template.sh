@@ -26,7 +26,7 @@ sed -e "s|@PACKAGE@|pn.single.placeholder|g" -e "s|@VERSION_CODE@|$code|" -e "s|
 # the licenses go in assets/, when given; the kit adds the game beside them
 extra=()
 [ -n "$assets" ] && extra=(-A "$assets")
-"$BUILD_TOOLS_BIN/aapt2" link -o "$work/template.apk" --manifest "$work/AndroidManifest.xml" -I "$ANDROID_JAR" --no-compress png "${extra[@]}" "$work/res.zip"
+"$BUILD_TOOLS_BIN/aapt2" link -o "$work/template.apk" --manifest "$work/AndroidManifest.xml" -I "$ANDROID_JAR" -0 png "${extra[@]}" "$work/res.zip"
 mkdir -p "$work/classes" "$work/dex"
 mapfile -t sources < <(find "$here/java" -name '*.java')
 javac -nowarn --release 11 -classpath "$ANDROID_JAR" -d "$work/classes" "${sources[@]}"
