@@ -363,6 +363,7 @@ fn convert(system: &mut System) {
     let out = converted(format, width, lines, [&luma, &chroma_u, &chroma_v, &interleaved], &coefficients, tiled, alpha, color);
     let end = output.address.wrapping_add((pixels * bytes) as u32 / output.transfer.max(1) as u32 * (output.transfer as u32 + output.gap as u32));
     let len = end.wrapping_sub(output.address);
+    log::debug!("y2r: {width}x{lines} into 0x{:08X}, 0x{len:X} bytes, transfer 0x{:X} gap 0x{:X}", output.address, output.transfer, output.gap);
     if output.gap == 0 {
         // the conversion writes every byte of the range, so what the GPU
         // drew there is dropped rather than read back first: reading it back

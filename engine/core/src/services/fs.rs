@@ -769,7 +769,7 @@ fn file_command(
             let offset = read_u64(system, buffer, 1);
             let size = buffer.get(&mut system.memory, 3);
             let dest = buffer.get(&mut system.memory, 5);
-            log::trace!("fs: file {file_id} read offset 0x{offset:X} size 0x{size:X}");
+            log::trace!("fs: file {file_id} read offset 0x{offset:X} size 0x{size:X} into 0x{dest:08X}");
 
             let read = read_file(system, file_id, offset, size, dest);
             buffer.set(&mut system.memory, 0, Header::new(command, 2, 2).0);

@@ -70,6 +70,18 @@ fn android_main(app: AndroidApp) {
             // kit's next build to make before the game starts
             if let Some(shared) = logs.parent() {
                 share_shaders(&data, shared);
+                // env.txt there too, which adb push reaches where the app's
+                // own data/env.txt is out of reach: NAME=value a line
+                if let Ok(text) = std::fs::read_to_string(shared.join("env.txt")) {
+                    let mut taken = Vec::new();
+                    for line in text.lines().map(str::trim).filter(|line| !line.is_empty() && !line.starts_with('#')) {
+                        if let Some((name, value)) = line.split_once('=') {
+                            std::env::set_var(name.trim(), value.trim());
+                            taken.push(format!("{}={}", name.trim(), value.trim()));
+                        }
+                    }
+                    std::env::set_var("POCKET_NATIVE_NOTE", format!("switches from env.txt: {}", taken.join(", ")));
+                }
             }
         }
     }
