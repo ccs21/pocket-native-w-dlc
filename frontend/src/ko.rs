@@ -137,6 +137,7 @@ pub(crate) const KO: &[(&str, &str)] = &[
     ("Draws on a core of its own. Try Off for crashes or glitches that come and go, it is slower.", "그리기를 별도 코어에서 합니다. 튕기거나 가끔 깨지면 끄세요(더 느림)."),
     ("Real-time GPU", "실시간 GPU"),
     ("Time goes on while the GPU draws, as on the console. Try On if the game runs too fast or its timing is off.", "실기처럼 GPU가 그리는 동안 시간이 흐릅니다. 너무 빠르거나 타이밍이 틀리면 켜세요."),
+    ("Game code", "게임 코드 실행"),
     ("Interpreter", "인터프리터"),
     ("Recompiled", "재컴파일"),
     ("The interpreter is far too slow to play, for telling apart a crash of the recompiled code.", "인터프리터는 너무 느려 플레이용이 아닙니다. 재컴파일 코드 탓인지 가릴 때 씁니다."),
