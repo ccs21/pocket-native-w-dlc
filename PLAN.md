@@ -174,3 +174,21 @@ Pocket Native kit/
 - 기기: 안드로이드 11 이상 64비트. 설치 → 아이콘 → 바로 실행, DLC 인식, 세이브 유지,
   두 게임 APK 동시 설치, 같은 키로 다시 빌드한 APK 덮어 설치.
 - 필요한 것: 게임 ROM, DLC CIA, `aes_keys.txt` (사용자 PC에만 있음).
+
+## Open issues (2026-12-12, tested on a Retroid Pocket Duo Lite, Adreno 610)
+
+- Super Robot Wars BX (0004000000127900, Korean patch, fine on Azahar to
+  the end): entering a battle, thread3 always branches from 0x0011DDFC to
+  0xAEBEDF04, other threads with pixel-like garbage after it; the software
+  renderer and every GPU switch go black or crash too. The engine's writes
+  traced (env.txt RUST_LOG gsp/fs trace) show nothing writing low memory but
+  a 2.3 MB romfs table read to 0x397C1C. Next: the user's code.bin, to see
+  what 0x0011DDFC loads.
+- PriPara / Pretty Rhythm: presses reach the game in 10-25 ms, the sound is
+  heard 130-200 ms after it is written on AAudio's usual path, about 90 ms on
+  the low-latency one; the player still has to press about half a second
+  early. Next: try the low-latency path held (a1865f8), then a judgement
+  patch from code.bin if needed.
+- Pretty Rhythm: My Deco Rainbow Wedding flickers with the speed hacks on
+  (its profile turns them off).
+- The interpreter shows no top screen in BX.
