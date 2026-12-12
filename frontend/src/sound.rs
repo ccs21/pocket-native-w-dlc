@@ -287,6 +287,9 @@ struct AAudio {
     checked: (std::time::Instant, i32),
     /// the low-latency path found running dry for good.
     failing: bool,
+    /// when the stream opened, and how many checks in a row found it dry.
+    opened: std::time::Instant,
+    bad: u32,
 }
 
 #[cfg(target_os = "android")]
@@ -330,7 +333,7 @@ impl AAudio {
         }
         log::info!("sound through AAudio at {rate} Hz, {burst} frames a burst, a buffer of {size} of {} frames, {:?}", stream.buffer_capacity_in_frames(), stream.performance_mode());
         let low = low && stream.performance_mode() == AudioPerformanceMode::LowLatency;
-        Some(AAudio { step: AUDIO_SAMPLE_RATE / rate, low, target, at: 0.0, last: [0.0; 2], out: Vec::new(), checked: (std::time::Instant::now(), stream.x_run_count()), failing: false, stream })
+        Some(AAudio { step: AUDIO_SAMPLE_RATE / rate, low, target, at: 0.0, last: [0.0; 2], out: Vec::new(), checked: (std::time::Instant::now(), stream.x_run_count()), failing: false, opened: std::time::Instant::now(), bad: 0, stream })
     }
 }
 
@@ -406,10 +409,18 @@ impl Device for AAudio {
         // running dry more than a few times a second for seconds on end, the
         // low-latency path does not suit this device: play goes back to the
         // usual one
-        if self.low && self.checked.0.elapsed() >= std::time::Duration::from_secs(3) {
+        // after the first ten seconds, while the game loads and its sound
+        // comes in fits, and three bad stretches in a row
+        if self.low && self.opened.elapsed() >= std::time::Duration::from_secs(10) && self.checked.0.elapsed() >= std::time::Duration::from_secs(3) {
             let runs = self.stream.x_run_count();
             if runs - self.checked.1 > 30 {
-                log::warn!("the low-latency sound ran dry {} times in 3 s, going back to the usual path", runs - self.checked.1);
+                self.bad += 1;
+                log::info!("the low-latency sound ran dry {} times in 3 s", runs - self.checked.1);
+            } else {
+                self.bad = 0;
+            }
+            if self.bad >= 3 {
+                log::warn!("the low-latency sound kept running dry, going back to the usual path");
                 self.failing = true;
             }
             self.checked = (std::time::Instant::now(), runs);
