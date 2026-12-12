@@ -728,13 +728,15 @@ mod tests {
     }
 
     /// a whole APK from a small template, signed with a key made for it;
-    /// with PN_APK_TEST_OUT set, left there for a verifier to check.
+    /// with PN_APK_TEST_OUT set, left there for a verifier to check, and
+    /// with PN_APK_TEST_TEMPLATE the real template used instead (CI).
     #[test]
     fn a_game_apk_is_made_and_signed() {
         let root = std::env::temp_dir().join(format!("pn-apk-{}", std::process::id()));
         std::fs::create_dir_all(&root).unwrap();
-        let template = root.join("template.apk");
-        {
+        let real = std::env::var_os("PN_APK_TEST_TEMPLATE").map(PathBuf::from);
+        let template = real.clone().unwrap_or_else(|| root.join("template.apk"));
+        if real.is_none() {
             let mut zip = ZipWriter { out: File::create(&template).unwrap(), at: 0, written: Vec::new() };
             zip.stored("AndroidManifest.xml", &Source::Bytes(xml(&["package", TEMPLATE_PACKAGE, TEMPLATE_LABEL], false))).unwrap();
             zip.stored("classes.dex", &Source::Bytes(b"dex\n035\0".to_vec())).unwrap();
@@ -760,6 +762,15 @@ mod tests {
         let data = std::fs::read(&out).unwrap();
         let entries = read_template(&data).unwrap();
         let names: Vec<&str> = entries.iter().map(|entry| entry.name.as_str()).collect();
+        if real.is_some() {
+            for entry in &entries {
+                let align = if entry.name.ends_with(".so") { 16384 } else if entry.name.starts_with("assets/game/") { 4096 } else { 4 };
+                assert!(entry.method != 0 || entry.data_at % align == 0, "{} not aligned", entry.name);
+            }
+            assert!(names.contains(&"lib/arm64-v8a/libgame.so") && names.contains(&"assets/game/game.3ds"));
+            std::fs::remove_dir_all(&root).unwrap();
+            return;
+        }
         assert_eq!(names, ["AndroidManifest.xml", "classes.dex", "res/mipmap-hdpi-v4/ic_launcher.png", "lib/arm64-v8a/libpocketnative.so", "lib/arm64-v8a/libgame.so", "assets/game/game.3ds"]);
         let game = &entries[5];
         assert_eq!(game.data_at % 4096, 0);

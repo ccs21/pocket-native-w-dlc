@@ -44,3 +44,11 @@ jobs:
         with:
           name: single-game-template
           path: out/single-game.apk
+      # a game's APK from it, as the kit makes one, checked by the SDK's tools
+      - name: an APK from the template
+        run: |
+          export BUILD_TOOLS_BIN="$ANDROID_HOME/build-tools/$(ls "$ANDROID_HOME/build-tools" | sort -V | tail -1)"
+          PN_APK_TEST_TEMPLATE="$PWD/out/single-game.apk" PN_APK_TEST_OUT="$PWD/out/test.apk" cargo test --release --locked -p recomp3ds a_game_apk_is_made_and_signed
+          "$BUILD_TOOLS_BIN/apksigner" verify -v --min-sdk-version 30 out/test.apk
+          "$BUILD_TOOLS_BIN/aapt2" dump badging out/test.apk | head -20
+          "$BUILD_TOOLS_BIN/zipalign" -c -p -v 4 out/test.apk | tail -3
