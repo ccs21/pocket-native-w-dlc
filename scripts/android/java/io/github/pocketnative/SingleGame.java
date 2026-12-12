@@ -190,7 +190,14 @@ public final class SingleGame extends Activity {
             return;
         }
         String code = getApplicationInfo().nativeLibraryDir + "/libgame.so";
-        startActivity(new Intent(this, Game.class)
+        // the game's log where a PC reaches it over USB:
+        // Android/data/<package>/files/logs
+        File external = getExternalFilesDir(null);
+        Intent intent = new Intent(this, Game.class);
+        if (external != null) {
+            intent.putExtra("logs", new File(external, "logs").getAbsolutePath());
+        }
+        startActivity(intent
                 .putExtra("game", game.getAbsolutePath())
                 .putExtra("code", code)
                 .putExtra("single", true)

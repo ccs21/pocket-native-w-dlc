@@ -55,9 +55,19 @@ fn android_main(app: AndroidApp) {
     if let Ok(Some(code)) = string_extra(&app, "code") {
         std::env::set_var("ZAKURO_RECOMPILED", code);
     }
-    std::panic::set_hook(Box::new(|info| {
+    // a single-game APK logs where a PC reaches it over USB
+    // (Android/data/<package>/files/logs), the "logs" extra naming it: the
+    // app's own storage is out of anyone's reach
+    let logs = string_extra(&app, "logs").ok().flatten().map(PathBuf::from);
+    if let Some(logs) = &logs {
+        if std::fs::create_dir_all(logs).is_ok() {
+            std::env::set_var("POCKET_NATIVE_LOG", logs.join("log.txt"));
+        }
+    }
+    let panic_file = logs.map(|logs| logs.join("panic.txt")).unwrap_or_else(|| PathBuf::from("data/panic.txt"));
+    std::panic::set_hook(Box::new(move |info| {
         log::error!("{info}");
-        let _ = std::fs::write("data/panic.txt", info.to_string());
+        let _ = std::fs::write(&panic_file, info.to_string());
     }));
 
     // the screens can only go up once the activity has its window
