@@ -38,6 +38,8 @@ pub struct GameBuild {
     pub dlc: Vec<PathBuf>,
     /// the shaders a run on the device recorded, its shaders.txt
     pub played: Option<PathBuf>,
+    /// the game's own shared font, over the one for every game.
+    pub font: Option<PathBuf>,
     /// the APK's name under its icon, the game's own when none.
     pub name: Option<String>,
 }
@@ -297,7 +299,7 @@ fn native_commands(kit: &Path, options: &BuildOptions, games: &[GameBuild]) -> V
         if options.game_only && !options.apk {
             command.arg("--game-only");
         }
-        if let Some(font) = options.font {
+        if let Some(font) = game.font.as_deref().or(options.font) {
             command.arg("--shared-font").arg(font);
         }
         if let Some(played) = &game.played {

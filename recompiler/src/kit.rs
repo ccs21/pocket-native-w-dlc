@@ -265,11 +265,17 @@ pub fn finish(kit: &Kit, prepared: &Prepared, events: &(dyn Fn(Event) + Sync)) -
     match kit.shared_font {
         Some(own) => {
             let data = std::fs::read(own).map_err(|e| at(own, e))?;
-            if data.len() <= 0x84 || !matches!(&data[0x80..0x84], b"CFNT" | b"CFNU") {
-                return Err(format!("{} is not a shared font dump", own.display()));
-            }
             say(format!("== the shared font from {}", own.display()));
-            copy(own, &sysdata.join("shared_font.bin"))?;
+            let target = sysdata.join("shared_font.bin");
+            if data.starts_with(b"CFNT") {
+                // the font itself, a .bcfnt: put in a dump's shape, as the
+                // open one is
+                std::fs::write(&target, font_as_dump(data)).map_err(|e| at(&target, e))?;
+            } else if data.len() > 0x84 && matches!(&data[0x80..0x84], b"CFNT" | b"CFNU") {
+                copy(own, &target)?;
+            } else {
+                return Err(format!("{} is not a shared font (.bcfnt or shared_font.bin)", own.display()));
+            }
         }
         None => copy(&font, &sysdata.join("shared_font.bin"))?,
     }
@@ -664,12 +670,18 @@ fn lz11(source: &[u8]) -> Option<Vec<u8>> {
 fn shared_font(archive_header: &[u8]) -> Result<Vec<u8>, String> {
     let romfs = header_bytes(archive_header);
     let compressed = romfs_files(&romfs).into_iter().find(|(name, _)| name == "cbf_std.bcfnt.lz").ok_or("the font archive has no cbf_std.bcfnt.lz")?.1;
-    let mut font = lz11(compressed).filter(|font| font.starts_with(b"CFNT")).ok_or("the font archive's font is not LZ11 BCFNT")?;
+    let font = lz11(compressed).filter(|font| font.starts_with(b"CFNT")).ok_or("the font archive's font is not LZ11 BCFNT")?;
+    Ok(font_as_dump(font))
+}
+
+/// a BCFNT as the engine takes a shared font: the system's 0x80 byte header
+/// before it, the font's pointers still counting from its own start.
+fn font_as_dump(mut font: Vec<u8>) -> Vec<u8> {
     font[3] = b'U';
     let mut out = vec![0u8; 0x80];
     out[..12].copy_from_slice(&[2u32, 1, font.len() as u32].map(u32::to_le_bytes).concat());
     out.extend(font);
-    Ok(out)
+    out
 }
 
 /// whether data is the console's Mii parts: their version, then the twenty

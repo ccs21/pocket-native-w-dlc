@@ -52,6 +52,15 @@ struct Saved {
     /// the names given to games' APKs, by title id, beside the kit in
     /// names.txt.
     names: std::collections::BTreeMap<u64, String>,
+    /// a game's own shared font, by title id, over the one for every game,
+    /// beside the kit in fonts.txt: a patch made for a font of its own.
+    fonts: std::collections::BTreeMap<u64, PathBuf>,
+}
+
+/// whether the file is a shared font: a dump (shared_font.bin) or the font
+/// itself (.bcfnt).
+fn is_font(file: &Path) -> bool {
+    std::fs::read(file).is_ok_and(|data| data.starts_with(b"CFNT") || (data.len() > 0x84 && matches!(&data[0x80..0x84], b"CFNT" | b"CFNU")))
 }
 
 impl Saved {
@@ -72,6 +81,14 @@ impl Saved {
                 .filter_map(|line| {
                     let (id, name) = line.split_once('\t')?;
                     Some((u64::from_str_radix(id, 16).ok()?, name.to_owned()))
+                })
+                .collect(),
+            fonts: std::fs::read_to_string(kit.join("fonts.txt"))
+                .unwrap_or_default()
+                .lines()
+                .filter_map(|line| {
+                    let (id, path) = line.split_once('\t')?;
+                    Some((u64::from_str_radix(id, 16).ok()?, PathBuf::from(path)))
                 })
                 .collect(),
         }
@@ -97,8 +114,12 @@ impl Saved {
         let _ = std::fs::write(kit.join("kit.txt"), text);
         let names: String = self.names.iter().filter(|(_, name)| !name.trim().is_empty()).map(|(id, name)| format!("{id:016X}\t{}\n", name.replace(['\t', '\n'], " "))).collect();
         let _ = std::fs::write(kit.join("names.txt"), names);
+        let fonts: String = self.fonts.iter().map(|(id, path)| format!("{id:016X}\t{}\n", path.display())).collect();
+        let _ = std::fs::write(kit.join("fonts.txt"), fonts);
     }
 }
+
+const NOT_A_FONT: &str = "공용 폰트 파일이 아닙니다: .bcfnt 폰트나, 3DS·Citra·Azahar에서 덤프한 shared_font.bin을 골라 주세요. / Not a shared font (.bcfnt or shared_font.bin).";
 
 /// what a file dialog was opened for, and what it gave.
 enum Picked {
@@ -109,6 +130,8 @@ enum Picked {
     /// a game's DLC, by its place in the list.
     Dlc(usize, Vec<PathBuf>),
     Played(usize, PathBuf),
+    /// a game's own shared font, by its title id.
+    GameFont(u64, PathBuf),
 }
 
 struct App {
@@ -209,7 +232,7 @@ impl App {
                 .games
                 .iter()
                 .filter(|game| game.selected)
-                .map(|game| GameBuild { rom: game.path.clone(), dlc: game.dlc.clone(), played: game.played.clone(), name: game.id.and_then(|id| self.saved.names.get(&id).cloned()) })
+                .map(|game| GameBuild { rom: game.path.clone(), dlc: game.dlc.clone(), played: game.played.clone(), font: game.id.and_then(|id| self.saved.fonts.get(&id).cloned()), name: game.id.and_then(|id| self.saved.names.get(&id).cloned()) })
                 .collect();
             let options = BuildOptions { out: &self.saved.out, keys: self.saved.keys.as_deref(), font: self.saved.font.as_deref(), precache: self.saved.precache, game_only: self.saved.game_only, apk: self.saved.apk };
             match Job::start_native(&self.kit, &options, &games) {
@@ -287,12 +310,19 @@ impl eframe::App for App {
                     self.saved.store(&self.kit);
                 }
                 Some(Picked::Font(file)) => {
-                    match std::fs::read(&file) {
-                        Ok(data) if data.len() > 0x84 && matches!(&data[0x80..0x84], b"CFNT" | b"CFNU") => {
-                            self.saved.font = Some(file);
-                            self.saved.store(&self.kit);
-                        }
-                        _ => self.message = Some("공용 폰트 파일이 아닙니다: 3DS나 Citra/Azahar에서 덤프한 shared_font.bin을 골라 주세요. / Not a shared font dump (shared_font.bin).".into()),
+                    if is_font(&file) {
+                        self.saved.font = Some(file);
+                        self.saved.store(&self.kit);
+                    } else {
+                        self.message = Some(NOT_A_FONT.into());
+                    }
+                }
+                Some(Picked::GameFont(id, file)) => {
+                    if is_font(&file) {
+                        self.saved.fonts.insert(id, file);
+                        self.saved.store(&self.kit);
+                    } else {
+                        self.message = Some(NOT_A_FONT.into());
                     }
                 }
                 Some(Picked::Keys(file)) => {
@@ -431,7 +461,7 @@ impl eframe::App for App {
                 }
             });
             ui.horizontal(|ui| {
-                let hint = "기본 공용 폰트에는 한글이 없어서 한국판 게임이나 한글패치 게임의 글자가 ????로 나올 수 있습니다. 한국 3DS나 Citra/Azahar의 sysdata에 있는 shared_font.bin(한글 포함)을 고르세요.\nThe built-in shared font has no Hangul: pick a shared_font.bin dumped from a Korean 3DS, or from Citra/Azahar's sysdata, for Korean games and patches.";
+                let hint = "기본 공용 폰트에는 한글이 없어서 한국판 게임이나 한글패치 게임의 글자가 ????로 나올 수 있습니다. 한글이 든 공용 폰트(.bcfnt 또는 shared_font.bin)를 고르세요.\nThe built-in shared font has no Hangul: pick a shared_font.bin dumped from a Korean 3DS, or from Citra/Azahar's sysdata, for Korean games and patches.";
                 ui.label("Shared font / 공용 폰트").on_hover_text(hint);
                 let mut clear = false;
                 match &self.saved.font {
@@ -444,7 +474,7 @@ impl eframe::App for App {
                     }
                 };
                 if ui.add_enabled(idle, egui::Button::new("Choose…")).on_hover_text(hint).clicked() {
-                    self.pick(&ctx, || rfd::FileDialog::new().add_filter("shared_font.bin", &["bin"]).pick_file().map(Picked::Font));
+                    self.pick(&ctx, || rfd::FileDialog::new().add_filter("shared font (.bcfnt, .bin)", &["bcfnt", "bin"]).pick_file().map(Picked::Font));
                 }
                 if clear {
                     self.saved.font = None;
@@ -523,7 +553,7 @@ impl eframe::App for App {
                 return;
             }
             let running = self.running();
-            let (apk, mut names_changed, mut dlc_for, mut played_for) = (self.saved.apk, false, None, None);
+            let (apk, mut names_changed, mut dlc_for, mut played_for, mut font_for) = (self.saved.apk, false, None, None, None);
             egui::ScrollArea::vertical().auto_shrink([false; 2]).show(ui, |ui| {
                 egui::Grid::new("games").num_columns(5).spacing([12.0, 6.0]).striped(true).show(ui, |ui| {
                     for (index, (game, icon)) in self.games.iter_mut().zip(&self.icons).enumerate() {
@@ -580,6 +610,23 @@ impl eframe::App for App {
                                     }
                                 }
                             });
+                            if let Some(id) = game.id {
+                                ui.horizontal(|ui| {
+                                    let hint = "이 게임만 다른 공용 폰트를 씁니다(예: 전용 폰트가 필요한 한글패치). 비워 두면 아래 '공용 폰트' 설정을 따릅니다.\nA shared font for this game only, as a patch made for its own font needs. Empty: the one below.";
+                                    let own = self.saved.fonts.get(&id).cloned();
+                                    let label = if own.is_some() { "게임 폰트 ✓" } else { "게임 폰트… / Game font…" };
+                                    if ui.add_enabled(!running, egui::Button::new(label).small()).on_hover_text(hint).clicked() {
+                                        font_for = Some(id);
+                                    }
+                                    if let Some(own) = own {
+                                        ui.label(egui::RichText::new(own.file_name().unwrap_or_default().to_string_lossy()).weak().small());
+                                        if ui.add_enabled(!running, egui::Button::new("×").small()).clicked() {
+                                            self.saved.fonts.remove(&id);
+                                            names_changed = true;
+                                        }
+                                    }
+                                });
+                            }
                         });
                         match &game.status {
                             Some(status) => ui.colored_label(status_color(status), status).on_hover_text("From the compatibility list"),
@@ -591,6 +638,9 @@ impl eframe::App for App {
             });
             if names_changed {
                 self.saved.store(&self.kit);
+            }
+            if let Some(id) = font_for {
+                self.pick(&ctx, move || rfd::FileDialog::new().add_filter("shared font (.bcfnt, .bin)", &["bcfnt", "bin"]).pick_file().map(|file| Picked::GameFont(id, file)));
             }
             if let Some(index) = played_for {
                 self.pick(&ctx, move || rfd::FileDialog::new().add_filter("shaders.txt", &["txt"]).pick_file().map(|file| Picked::Played(index, file)));
