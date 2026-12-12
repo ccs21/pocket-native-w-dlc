@@ -62,6 +62,11 @@ fn android_main(app: AndroidApp) {
     if let Some(logs) = &logs {
         if std::fs::create_dir_all(logs).is_ok() {
             std::env::set_var("POCKET_NATIVE_LOG", logs.join("log.txt"));
+            // the shaders the game builds, recorded beside the logs, for the
+            // kit's next build to make before the game starts
+            if let Some(shared) = logs.parent() {
+                share_shaders(&data, shared);
+            }
         }
     }
     let panic_file = logs.map(|logs| logs.join("panic.txt")).unwrap_or_else(|| PathBuf::from("data/panic.txt"));
@@ -151,6 +156,24 @@ fn android_main(app: AndroidApp) {
             std::process::exit(1);
         }
     }
+}
+
+/// the shader record (shaders.txt and its .vertex folder) kept in shared,
+/// where a PC reaches it, the one in the game's data copied there once.
+fn share_shaders(data: &Path, shared: &Path) {
+    let manifest = shared.join("shaders.txt");
+    let old = data.join("shaders.txt");
+    if !manifest.exists() && old.is_file() {
+        let _ = std::fs::copy(&old, &manifest);
+        let (from, to) = (data.join("shaders.txt.vertex"), shared.join("shaders.txt.vertex"));
+        if let Ok(entries) = std::fs::read_dir(&from) {
+            let _ = std::fs::create_dir_all(&to);
+            for entry in entries.flatten() {
+                let _ = std::fs::copy(entry.path(), to.join(entry.file_name()));
+            }
+        }
+    }
+    std::env::set_var("ZAKURO_SHADER_MANIFEST", manifest);
 }
 
 /// the frontend's places and switches, as run.sh gives them on ArkOS.

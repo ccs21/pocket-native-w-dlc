@@ -39,8 +39,8 @@ DLC도 함께 넣을 수 있습니다.
    - 암호화된 게임이면 **Console keys → Choose…**로 `aes_keys.txt`를 고릅니다.
    - **Make APKs for Android(안드로이드용 APK로 만들기)**가 켜져 있는지 확인합니다.
    - 앱 이름을 바꾸고 싶으면 게임 줄의 **App name** 칸을 고칩니다. 기본값은 3DS 홈 메뉴 제목입니다.
-   - 저사양 기기나 무거운 게임이라면 **Precache shaders**도 켭니다. 첫 실행 때 한 번 몇 분
-     기다리는 대신, 게임 중 끊김이 줄어듭니다.
+   - **Precache shaders**는 셰이더 목록이 있는 게임에서만 효과가 있습니다. 목록이 없는 게임은
+     아래 "게임 중 끊김 줄이기"대로 셰이더 기록을 만들어 쓰세요.
 5. **Build**를 누릅니다. 첫 빌드 때 컴파일러를 한 번 내려받고, 게임 하나에 수 분에서
    수십 분이 걸립니다.
 6. 끝나면 `Pocket Native kit\build` 폴더에 `게임이름.apk`가 생깁니다.
@@ -48,6 +48,25 @@ DLC도 함께 넣을 수 있습니다.
 8. 첫 실행 때 게임 데이터를 푸느라 잠시 기다립니다. 그다음부터는 바로 켜집니다.
 
 리눅스에서는 `chmod +x pocket-native-kit`로 실행 권한을 준 뒤 실행합니다. 사용법은 같습니다.
+
+## 게임 중 끊김 줄이기 (셰이더 기록)
+3DS 그래픽 효과(셰이더)는 기기의 GPU가 직접 만들어야 해서, 새 장면이나 효과가 **처음** 나올 때
+잠깐 끊깁니다. 한 번 만든 것은 저장되므로 같은 장면은 두 번째부터 끊기지 않습니다.
+
+**Precache shaders**는 "이 게임이 쓸 셰이더 목록"이 있어야 효과가 있습니다. 목록은 원본 프로젝트에
+일부 게임 것만 들어 있어서, 목록이 없는 게임(예: 프리티 리듬)은 켜도 거의 차이가 없습니다.
+목록이 없는 게임은 직접 만들 수 있습니다.
+
+1. APK를 설치하고 게임을 한동안 플레이합니다. 여러 장면을 거칠수록 좋습니다. 게임이 쓴 셰이더가
+   기록됩니다.
+2. 기기를 PC에 USB로 연결하고 `내장 저장소\Android\data\io.github.pocketnative.g…\files`
+   폴더를 **통째로** PC에 복사합니다. 안에 `shaders.txt`와 `shaders.txt.vertex` 폴더가 있습니다.
+3. 빌드 도구에서 그 게임 줄의 **셰이더 기록…** 버튼으로 복사한 `shaders.txt`를 고릅니다.
+   Precache shaders는 자동으로 켜집니다.
+4. 다시 빌드해서 기존 앱 위에 설치합니다(세이브 유지). 이제 첫 실행 때 그 셰이더들을 미리
+   만들어 두므로, 플레이했던 장면은 처음부터 끊기지 않습니다.
+
+같은 폴더의 `logs\log.txt`는 게임 로그입니다. 문제를 신고할 때 함께 보내 주세요.
 
 ## 꼭 알아 두세요
 - **세이브는 앱 안에 저장됩니다. 앱을 삭제하면 세이브도 함께 지워집니다.**
@@ -80,8 +99,10 @@ included) that you install on a phone or Android handheld (Android 11+,
    makes a `Pocket Native kit` folder beside itself: keep it.
 2. **Add games…**, each game's **DLC…** for its DLC, **Console keys** for
    your `aes_keys.txt` if the games are encrypted.
-3. Keep **Make APKs for Android** on; turn on **Precache shaders** for
-   low-end devices.
+3. Keep **Make APKs for Android** on. To cut stutter, play the game once,
+   copy the device's `Android/data/io.github.pocketnative.g…/files` folder
+   to the PC, pick its `shaders.txt` with the game's **Played shaders…**
+   button and build again.
 4. **Build**, then install `Pocket Native kit/build/<game>.apk` on your device.
 
 Saves live inside the app and are deleted when you uninstall it. Back up

@@ -23,6 +23,8 @@ pub struct Game {
     pub selected: bool,
     /// its DLC, .cia files the build unpacks beside it.
     pub dlc: Vec<PathBuf>,
+    /// the shaders.txt a run on the device recorded, for the precache list
+    pub played: Option<PathBuf>,
 }
 
 pub fn is_game(path: &Path) -> bool {
@@ -60,7 +62,7 @@ pub fn detect(path: &Path, kit: &Path, list: &[(String, String)]) -> Game {
         .or_else(|| smdh.as_ref().map(|(name, _)| name.clone()))
         .unwrap_or_else(|| path.file_stem().map_or_else(String::new, |s| s.to_string_lossy().into_owned()));
     let status = status_of(&name, list);
-    Game { path: path.to_path_buf(), id, name, size, status, encrypted, icon: smdh.map(|(_, icon)| icon), selected: true, dlc: Vec::new() }
+    Game { path: path.to_path_buf(), id, name, size, status, encrypted, icon: smdh.map(|(_, icon)| icon), selected: true, dlc: Vec::new(), played: None }
 }
 
 /// the title id and the executable's header with where it starts, for a

@@ -25,7 +25,7 @@ usage, 3dsrecomp analyze <rom>
        3dsrecomp shaders <rom> [<dir> [precache [<title list> [<other titles' lists>...]]]]
        3dsrecomp learn <rom> <a run's shaders.txt> <title list>
        3dsrecomp decrypt <.cia or .3ds> <out.3ds> [--keys <aes_keys.txt>]
-       3dsrecomp kit <rom> <out> [--kit <dir>] [--work <dir>] [--keys <aes_keys.txt>] [--precache] [--game-only] [--dlc <dlc.cia>]... [--apk <folder> [--apk-name <name>] [--apk-template <apk>] [--signing <dir>]] [--prepare | --finish]
+       3dsrecomp kit <rom> <out> [--kit <dir>] [--work <dir>] [--keys <aes_keys.txt>] [--precache] [--game-only] [--dlc <dlc.cia>]... [--played <shaders.txt>] [--apk <folder> [--apk-name <name>] [--apk-template <apk>] [--signing <dir>]] [--prepare | --finish]
 
 build without a dir works in the cache and installs the library where
 Zakuro finds it on its own. shaders with precache also lists the shaders
@@ -57,6 +57,8 @@ struct Options {
     keys: Option<PathBuf>,
     /// the game's DLC .cia files, for kit, each with its own --dlc.
     dlc: Vec<PathBuf>,
+    /// a run's recorded shaders, for kit's precache list.
+    played: Option<PathBuf>,
     /// for kit, the folder a single game's APK goes in, in place of the
     /// card's folder, its name under the icon, and where the template and
     /// the signing key are when not in the kit's own folder.
@@ -89,6 +91,7 @@ fn main() {
             "--finish" => options.step = Some("finish"),
             "--keys" => options.keys = Some(value().into()),
             "--dlc" => options.dlc.push(value().into()),
+            "--played" => options.played = Some(value().into()),
             "--apk" => options.apk = Some(value().into()),
             "--apk-name" => options.apk_name = Some(value()),
             "--apk-template" => options.apk_template = Some(value().into()),
@@ -125,7 +128,7 @@ fn main() {
                     std::env::set_var(name, work.join("temp"));
                 }
             }
-            let kit = kit::Kit { rom: Path::new(rom), out: Path::new(out), kit: &kit_dir, work: &work, precache: options.precache, keys: options.keys.as_deref(), game_only: options.game_only, dlc: &options.dlc,
+            let kit = kit::Kit { rom: Path::new(rom), out: Path::new(out), kit: &kit_dir, work: &work, precache: options.precache, keys: options.keys.as_deref(), game_only: options.game_only, dlc: &options.dlc, played: options.played.as_deref(),
                 #[cfg(feature = "apk")]
                 apk: options.apk.clone().map(|folder| kit::ApkOut {
                     template: options.apk_template.clone().unwrap_or_else(|| kit_dir.join("bin").join("single-game.apk")),

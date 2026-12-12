@@ -36,6 +36,8 @@ pub struct GameProgress {
 pub struct GameBuild {
     pub rom: PathBuf,
     pub dlc: Vec<PathBuf>,
+    /// the shaders a run on the device recorded, its shaders.txt
+    pub played: Option<PathBuf>,
     /// the APK's name under its icon, the game's own when none.
     pub name: Option<String>,
 }
@@ -292,6 +294,9 @@ fn native_commands(kit: &Path, options: &BuildOptions, games: &[GameBuild]) -> V
         }
         if options.game_only && !options.apk {
             command.arg("--game-only");
+        }
+        if let Some(played) = &game.played {
+            command.arg("--played").arg(played);
         }
         for dlc in &game.dlc {
             command.arg("--dlc").arg(dlc);

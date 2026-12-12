@@ -57,6 +57,10 @@ pub struct Kit<'a> {
     /// the game's add-on content, DLC .cia files, unpacked into the game's
     /// dlc folder for the engine (engine/core/src/services/dlc.rs).
     pub dlc: &'a [PathBuf],
+    /// the shaders.txt a run of the game recorded, with its .vertex folder
+    /// beside it, as a single-game APK leaves it where a PC reaches it:
+    /// learned into the precache list, which it turns on.
+    pub played: Option<&'a Path>,
     /// a single game's APK to make, in place of the card's folder.
     #[cfg(feature = "apk")]
     pub apk: Option<ApkOut>,
@@ -201,9 +205,10 @@ pub fn finish(kit: &Kit, prepared: &Prepared, events: &(dyn Fn(Event) + Sync)) -
     // this one shares
     let titles = kit.kit.join("titles");
     let mut lists = Vec::new();
-    if kit.precache {
+    let precache = kit.precache || kit.played.is_some();
+    if precache {
         let mut own = titles.join(&id).join("shaders.txt");
-        let played = pn.join("games").join(&id).join("data").join("shaders.txt");
+        let played = kit.played.map(Path::to_path_buf).unwrap_or_else(|| pn.join("games").join(&id).join("data").join("shaders.txt"));
         let learned = kit.work.join(format!("played-{id}.txt"));
         let _ = std::fs::remove_file(&learned);
         let learning = played.is_file().then(|| std::panic::catch_unwind(|| crate::precache::learn_into(&game, &played, &learned)));
@@ -226,7 +231,7 @@ pub fn finish(kit: &Kit, prepared: &Prepared, events: &(dyn Fn(Event) + Sync)) -
     let vertex = kit.work.join("vertex");
     let _ = std::fs::remove_dir_all(&vertex);
     let lists: Vec<&Path> = lists.iter().map(PathBuf::as_path).collect();
-    let found = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| crate::shaders::extract(&game, Some(&vertex), kit.precache.then_some(lists.as_slice()), &say)));
+    let found = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| crate::shaders::extract(&game, Some(&vertex), precache.then_some(lists.as_slice()), &say)));
     if !matches!(found, Ok(Ok(()))) {
         say("== none found, they get built as the game needs them".to_owned());
     }
@@ -771,7 +776,7 @@ mod tests {
             if url.starts_with("https://cdn.jsdelivr.net/") { Ok(b"font".to_vec()) } else { Err("blocked".to_owned()) }
         };
         let none = Path::new("/nonexistent-pocket-native-test");
-        let kit = Kit { rom: none, out: none, kit: none, work: none, precache: false, keys: None, game_only: true, dlc: &[], #[cfg(feature = "apk")] apk: None, fetch: Some(&fetch) };
+        let kit = Kit { rom: none, out: none, kit: none, work: none, precache: false, keys: None, game_only: true, dlc: &[], played: None, #[cfg(feature = "apk")] apk: None, fetch: Some(&fetch) };
         assert_eq!(kit.get(FONT_URL).unwrap(), b"font");
         assert_eq!(asked.lock().unwrap()[1], "https://cdn.jsdelivr.net/gh/azahar-emu/azahar@c9e1e946a0b5d30a58ae14dee83c1f203a49622d/externals/open_source_archives/include/shared_font.app.romfs.h");
     }

@@ -99,6 +99,7 @@ enum Picked {
     Games(Vec<PathBuf>),
     /// a game's DLC, by its place in the list.
     Dlc(usize, Vec<PathBuf>),
+    Played(usize, PathBuf),
 }
 
 struct App {
@@ -199,7 +200,7 @@ impl App {
                 .games
                 .iter()
                 .filter(|game| game.selected)
-                .map(|game| GameBuild { rom: game.path.clone(), dlc: game.dlc.clone(), name: game.id.and_then(|id| self.saved.names.get(&id).cloned()) })
+                .map(|game| GameBuild { rom: game.path.clone(), dlc: game.dlc.clone(), played: game.played.clone(), name: game.id.and_then(|id| self.saved.names.get(&id).cloned()) })
                 .collect();
             let options = BuildOptions { out: &self.saved.out, keys: self.saved.keys.as_deref(), precache: self.saved.precache, game_only: self.saved.game_only, apk: self.saved.apk };
             match Job::start_native(&self.kit, &options, &games) {
@@ -281,6 +282,11 @@ impl eframe::App for App {
                     self.saved.store(&self.kit);
                 }
                 Some(Picked::Games(paths)) => self.add(paths),
+                Some(Picked::Played(index, file)) => {
+                    if let Some(game) = self.games.get_mut(index) {
+                        game.played = Some(file);
+                    }
+                }
                 Some(Picked::Dlc(index, files)) => {
                     if let Some(game) = self.games.get_mut(index) {
                         for file in files {
@@ -420,7 +426,7 @@ impl eframe::App for App {
                 if ui.add_enabled(idle, precache).on_hover_text(hint).changed() {
                     self.saved.store(&self.kit);
                 }
-                ui.label(egui::RichText::new("저사양 기기에서 쓸 거라면 켜 주세요: 첫 실행 때 한 번 몇 분 기다리는 대신, 게임 중 끊김이 줄어듭니다.").weak());
+                ui.label(egui::RichText::new("셰이더 목록이 있는 게임만 효과가 있습니다. 없는 게임은 한 번 플레이한 뒤 게임 줄의 '셰이더 기록…'으로 기록을 넣으세요.").weak());
             });
             let game_only = egui::Checkbox::new(&mut self.saved.game_only, "Build games only");
             let hint = "For a handheld or the Android app that already has Pocket Native: the build has just the games, without Pocket Native itself. Copy the \"Pocket Native\" folder it makes over the one you have; the games go in beside the ones there. An APK always has both.";
@@ -478,7 +484,7 @@ impl eframe::App for App {
                 return;
             }
             let running = self.running();
-            let (apk, mut names_changed, mut dlc_for) = (self.saved.apk, false, None);
+            let (apk, mut names_changed, mut dlc_for, mut played_for) = (self.saved.apk, false, None, None);
             egui::ScrollArea::vertical().auto_shrink([false; 2]).show(ui, |ui| {
                 egui::Grid::new("games").num_columns(5).spacing([12.0, 6.0]).striped(true).show(ui, |ui| {
                     for (index, (game, icon)) in self.games.iter_mut().zip(&self.icons).enumerate() {
@@ -522,6 +528,19 @@ impl eframe::App for App {
                                     }
                                 }
                             });
+                            ui.horizontal(|ui| {
+                                let hint = "셰이더 기록: 기기에서 한 번 플레이한 뒤 Android/data/<앱>/files 폴더를 PC로 복사하고 그 안의 shaders.txt를 고르세요. 다음 빌드부터 그 셰이더를 첫 실행 때 미리 만들어 게임 중 끊김이 줄어듭니다.\nShaders a run recorded: after playing once, copy the device's Android/data/<app>/files folder to the PC and pick its shaders.txt. The build then has them made before the game starts.";
+                                let label = if game.played.is_some() { "셰이더 기록 ✓" } else { "셰이더 기록… / Played shaders…" };
+                                if ui.add_enabled(!running, egui::Button::new(label).small()).on_hover_text(hint).clicked() {
+                                    played_for = Some(index);
+                                }
+                                if let Some(played) = &game.played {
+                                    ui.label(egui::RichText::new(played.display().to_string()).weak().small());
+                                    if ui.add_enabled(!running, egui::Button::new("×").small()).clicked() {
+                                        game.played = None;
+                                    }
+                                }
+                            });
                         });
                         match &game.status {
                             Some(status) => ui.colored_label(status_color(status), status).on_hover_text("From the compatibility list"),
@@ -533,6 +552,9 @@ impl eframe::App for App {
             });
             if names_changed {
                 self.saved.store(&self.kit);
+            }
+            if let Some(index) = played_for {
+                self.pick(&ctx, move || rfd::FileDialog::new().add_filter("shaders.txt", &["txt"]).pick_file().map(|file| Picked::Played(index, file)));
             }
             if let Some(index) = dlc_for {
                 self.pick(&ctx, move || rfd::FileDialog::new().add_filter("DLC (.cia)", &["cia"]).pick_files().map(|files| Picked::Dlc(index, files)));

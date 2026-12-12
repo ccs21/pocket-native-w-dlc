@@ -48,13 +48,32 @@ into **its own Android APK**, DLC included.
 4. 암호화된 게임이면 **Console keys → Choose…**로 `aes_keys.txt`를 고릅니다.
 5. **안드로이드용 APK로 만들기(Make APKs for Android)**를 켭니다. 필요하면 **App name**에서
    앱 이름을 바꿉니다.
-6. 저사양 기기에서 쓸 거라면 **Precache shaders**도 켭니다. 첫 실행 때 한 번 몇 분 기다리는
-   대신 게임 중 끊김이 줄어듭니다.
+6. **Precache shaders**는 셰이더 목록이 있는 게임에서만 효과가 있습니다. 아래 "게임 중 끊김
+   줄이기"를 보세요.
 7. **Build**를 누릅니다. 첫 빌드 때는 C 컴파일러(zig, 수십 MB)를 한 번 내려받습니다.
    게임 하나에 수 분에서 수십 분이 걸립니다.
 8. 빌드 폴더에 `<게임 이름>.apk`가 생깁니다. 기기로 옮겨 설치합니다. "출처를 알 수 없는 앱"
    설치를 허용해야 할 수 있습니다.
 9. 첫 실행 때 게임 데이터를 푸느라 잠시 기다립니다. 그다음부터는 바로 켜집니다.
+
+### 게임 중 끊김 줄이기 (셰이더 기록)
+3DS 그래픽 효과(셰이더)는 기기의 GPU가 직접 만들어야 해서, 새 장면이나 효과가 **처음** 나올 때
+잠깐 끊깁니다. 한 번 만든 것은 저장되므로 같은 장면은 두 번째부터 끊기지 않습니다.
+
+**Precache shaders**는 "이 게임이 쓸 셰이더 목록"이 있어야 효과가 있습니다. 목록은 원본 프로젝트에
+일부 게임 것만 들어 있어서, 목록이 없는 게임(예: 프리티 리듬)은 켜도 거의 차이가 없습니다.
+목록이 없는 게임은 직접 만들 수 있습니다.
+
+1. APK를 설치하고 게임을 한동안 플레이합니다. 여러 장면을 거칠수록 좋습니다. 게임이 쓴 셰이더가
+   기록됩니다.
+2. 기기를 PC에 USB로 연결하고 `내장 저장소\Android\data\io.github.pocketnative.g…\files`
+   폴더를 **통째로** PC에 복사합니다. 안에 `shaders.txt`와 `shaders.txt.vertex` 폴더가 있습니다.
+3. 빌드 도구에서 그 게임 줄의 **셰이더 기록…** 버튼으로 복사한 `shaders.txt`를 고릅니다.
+   Precache shaders는 자동으로 켜집니다.
+4. 다시 빌드해서 기존 앱 위에 설치합니다(세이브 유지). 이제 첫 실행 때 그 셰이더들을 미리
+   만들어 두므로, 플레이했던 장면은 처음부터 끊기지 않습니다.
+
+같은 폴더의 `logs\log.txt`는 게임 로그입니다. 문제를 신고할 때 함께 보내 주세요.
 
 ### 꼭 알아 둘 것
 - **세이브는 앱 안에 저장됩니다. 앱을 삭제하면 세이브도 지워집니다.** 새로 빌드한 APK를
@@ -111,14 +130,25 @@ into **its own Android APK**, DLC included.
 3. **Add games…**, then each game's **DLC…** for its DLC.
 4. For encrypted games, **Console keys → Choose…** your `aes_keys.txt`.
 5. Turn on **Make APKs for Android**, and change the **App name** if you like.
-6. For low-end devices, turn on **Precache shaders** too: the first start
-   takes a few minutes once, and games stutter less while you play.
+6. **Precache shaders** helps only games with a shader list: see "Less
+   stutter" below.
 7. **Build.** The first build downloads the C compiler (zig, some tens of MB)
    once. A game takes from minutes to tens of minutes.
 8. `<game name>.apk` appears in the build folder: copy it to the device and
    install it (you may need to allow apps from unknown sources).
 9. The first start unpacks the game's data for a moment; later starts are
    quick.
+
+### Less stutter (played shaders)
+A device's GPU has to build each 3DS shader itself, so a scene or effect
+stutters the **first** time it appears; built ones are kept, so it doesn't
+the second time. **Precache shaders** needs a list of the game's shaders,
+which upstream has for some games only. For any other game: play it a
+while, copy the device's `Android/data/io.github.pocketnative.g…/files`
+folder to the PC whole, pick its `shaders.txt` with the game's **Played
+shaders…** button, and build again. The new APK builds those shaders before
+the game starts. `logs/log.txt` in that folder is the game's log, for
+reports.
 
 ### Good to know
 - **Saves are kept inside the app: uninstalling it deletes them.**
