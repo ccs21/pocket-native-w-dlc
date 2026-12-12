@@ -307,10 +307,17 @@ fn handle(event: &InputEvent, pad: &std::sync::Mutex<Pad>, size: (i32, i32)) -> 
                     (UP, axis(Axis::HatY) < -0.5),
                     (DOWN, axis(Axis::HatY) > 0.5),
                 ];
+                // once the d-pad has come as keys too, its hat is left alone:
+                // a hat event that came after the key's release held the
+                // direction again, and a press moved a cursor twice
+                let hats_as_keys = HATS_AS_KEYS.load(Ordering::Relaxed);
                 for (code, down) in held {
+                    if hats_as_keys && matches!(code, LEFT | RIGHT | UP | DOWN) {
+                        continue;
+                    }
                     if down {
                         pad.keys.insert(code);
-                    } else if !HATS_AS_KEYS.load(Ordering::Relaxed) {
+                    } else {
                         pad.keys.remove(&code);
                     }
                 }
