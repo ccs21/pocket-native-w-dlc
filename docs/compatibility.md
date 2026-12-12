@@ -4,7 +4,7 @@ What's known about each game so far. It's early days, so most entries
 come from a short run on a PC or from one tester's report, and a game
 that isn't listed hasn't been tried by anyone yet.
 
-Tried a game? Please [open an issue](https://github.com/whovian64/pocket-native/issues)
+Tried a game? Please [open an issue](https://github.com/ccs21/pocket-native-w-dlc/issues)
 whether it works or not, with your handheld, its system, the game's
 region and the Pocket Native version from the top of the menu.
 

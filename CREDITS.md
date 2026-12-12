@@ -1,6 +1,21 @@
 # Credits
 
-## Zakuro and 3dsrecomp
+## This fork
+
+[ccs21/pocket-native-w-dlc](https://github.com/ccs21/pocket-native-w-dlc)
+is a fork of [Pocket Native](https://github.com/whovian64/pocket-native) by
+**whovian**, which everything below is about. It adds DLC, one Android APK
+a game made on the PC, and its own logo in place of Pocket Native's (whose
+logos are whovian's, see the end of LICENSE). The DLC calls follow what
+[Citra](https://github.com/citra-emu/citra) and
+[Azahar](https://github.com/azahar-emu/azahar) document of the 3DS's
+`am:app` service and NCCH archive.
+
+## Pocket Native
+
+Pocket Native is by **whovian**, with the contributors below.
+
+### Zakuro and 3dsrecomp
 
 Pocket Native is a fork of [Zakuro](https://github.com/fearkov/zakuro), the
 3DS emulator, and [3dsrecomp](https://github.com/fearkov/3dsrecomp), its

@@ -1,91 +1,146 @@
-<p align="center"><img src="assets/logo/pocket-native.png" alt="" width="200"></p>
+<p align="center"><img src="assets/logo/logo.png" alt="" width="160"></p>
 
-# Pocket Native
+# Pocket Native: DLC & APK fork
 
-Nintendo 3DS games on cheap handhelds and Android, rebuilt for them
-instead of emulated.
+3DS 게임을 에뮬레이션 대신 안드로이드용으로 미리 다시 컴파일해서, **게임마다 설치용 APK 하나**로
+만들어 주는 PC 빌드 도구입니다. DLC도 함께 넣을 수 있습니다.
 
-**[Start here](START_HERE.md)** to play · [Which games work](docs/compatibility.md) ·
-[Handhelds](#handhelds) · [Systems](#systems) ·
-[Latest release](https://github.com/whovian64/pocket-native/releases/latest)
+A PC build tool that recompiles your 3DS games ahead of time and turns each
+into **its own Android APK**, DLC included.
 
-[![Discord](https://img.shields.io/badge/Discord-join-5865F2?logo=discord&logoColor=white)](https://discord.gg/fZ7Q9hmWCd)
-[![Ko-fi](https://img.shields.io/badge/Ko--fi-support-FF5E5B?logo=ko-fi&logoColor=white)](https://ko-fi.com/whovian64)
+**[내려받기 / Download](https://github.com/ccs21/pocket-native-w-dlc/releases/latest)** ·
+[한국어 안내](#한국어-안내) · [English](#english) ·
+[어떤 게임이 되나 / Which games work](docs/compatibility.md) ·
+원본 / upstream: [whovian64/pocket-native](https://github.com/whovian64/pocket-native)
 
-## This fork: DLC and one APK a game / 이 포크: DLC와 게임별 APK
+> 이 저장소는 whovian64의 Pocket Native를 포크한 것으로, 원본 프로젝트와는 별개입니다.
+> 이 포크의 문제는 원본 저장소가 아니라 [이 저장소의 이슈](https://github.com/ccs21/pocket-native-w-dlc/issues)에 올려 주세요.
+>
+> This is an unofficial fork of whovian64's Pocket Native. Please report
+> problems with it [here](https://github.com/ccs21/pocket-native-w-dlc/issues),
+> not upstream.
 
-This fork of [whovian64/pocket-native](https://github.com/whovian64/pocket-native)
-adds two things to the kit (`pocket-native-kit.exe` on Windows,
-`pocket-native-kit` on Linux, from the
-[releases](https://github.com/ccs21/pocket-native-w-dlc/releases/latest)):
+## 한국어 안내
 
-- **DLC.** Add a game's DLC `.cia` files with its **DLC…** button. The
-  game finds them as it would on a 3DS.
-- **One APK a game.** With **Make APKs for Android** on, each game comes
-  out as its own `.apk` in the build folder, named and drawn with the game's
-  home-menu title and icon. Install it on a phone or an Android handheld
-  (Android 11 or later, arm64) and open it: no launcher. Dual-screen
-  devices show the bottom screen on the second display.
+### 무엇이 다른가
+- **DLC:** 게임마다 DLC `.cia` 파일을 넣으면 게임이 3DS에서처럼 DLC를 찾습니다.
+  특정 게임 전용이 아니라 어떤 게임이든 같은 방식으로 동작합니다.
+- **게임별 APK:** 게임 하나가 앱 하나가 됩니다. 폰이나 안드로이드 게임기에 설치하고
+  아이콘을 누르면 바로 게임이 켜집니다. 따로 런처를 켤 필요가 없습니다.
+- **이름과 아이콘:** 앱 이름과 아이콘은 3DS 홈 메뉴의 제목(한국어판이면 한국어)과 아이콘을
+  그대로 씁니다. 이름은 빌드 전에 바꿀 수 있습니다.
+- **듀얼 스크린 기기:** AYN Thor 같은 두 화면 기기에서는 아래 화면이 자동으로 두 번째 화면에
+  나옵니다(원본에서 확인됨). 레트로이드 포켓 듀오 계열은 실기 테스트 중입니다.
+- **한글 경로:** 폴더와 파일 이름에 한글이 있어도 됩니다.
 
-Good to know:
+### 필요한 것
+- Windows 10/11 또는 리눅스 64비트 PC
+- 본인이 가진 3DS 게임 파일(`.3ds`, `.cci`, `.cia`)과 DLC `.cia`
+- 암호화된 게임이나 `.cia`라면 본인 기기에서 뽑은 `aes_keys.txt`
+- 설치할 기기: 안드로이드 11 이상, 64비트(arm64)
 
-- **Precache shaders:** turn it on for low-end devices. The first start
-  then takes a few minutes once, and games stutter less while you play.
-- The app name can be changed in the kit before building (**App name**).
-- Saves are kept in the app's own storage: **uninstalling the app deletes
-  them**. Updating (installing a newer APK over it) keeps them.
-- The kit signs the APKs with your own key, made in its `signing` folder
-  on the first build. **Keep that folder:** without it a rebuilt APK can't
-  install over the old one.
-- An APK holds your game. Build only games you own, and keep the APKs for
-  your own devices: **don't share them**.
-- The kit writes only in the `Pocket Native kit` folder it makes beside
-  itself: `temp` (emptied when a build ends and
-  when the kit closes), `cache` (the compiler and downloads), `toolchain`,
-  `signing`, and the settings `kit.txt` and `names.txt`. Put the kit in a
-  folder you can write to, not Program Files.
+### 사용법
+1. [릴리스](https://github.com/ccs21/pocket-native-w-dlc/releases/latest)에서
+   `pocket-native-kit.exe`(Windows) 또는 `pocket-native-kit`(리눅스)를 받습니다.
+2. 쓰기 가능한 폴더(예: `D:\3DS\`)에 두고 실행합니다. Program Files 안에서는 실행하지 마세요.
+   처음 실행하면 옆에 `Pocket Native kit` 폴더가 생깁니다.
+3. **Add games…**로 게임을 넣습니다. 게임마다 있는 **DLC…** 버튼으로 DLC `.cia`를 넣습니다.
+4. 암호화된 게임이면 **Console keys → Choose…**로 `aes_keys.txt`를 고릅니다.
+5. **안드로이드용 APK로 만들기(Make APKs for Android)**를 켭니다. 필요하면 **App name**에서
+   앱 이름을 바꿉니다.
+6. 저사양 기기에서 쓸 거라면 **Precache shaders**도 켭니다. 첫 실행 때 한 번 몇 분 기다리는
+   대신 게임 중 끊김이 줄어듭니다.
+7. **Build**를 누릅니다. 첫 빌드 때는 C 컴파일러(zig, 수십 MB)를 한 번 내려받습니다.
+   게임 하나에 수 분에서 수십 분이 걸립니다.
+8. 빌드 폴더에 `<게임 이름>.apk`가 생깁니다. 기기로 옮겨 설치합니다. "출처를 알 수 없는 앱"
+   설치를 허용해야 할 수 있습니다.
+9. 첫 실행 때 게임 데이터를 푸느라 잠시 기다립니다. 그다음부터는 바로 켜집니다.
 
-이 포크는 [whovian64/pocket-native](https://github.com/whovian64/pocket-native)의
-빌드 도구(Windows는 `pocket-native-kit.exe`, 리눅스는 `pocket-native-kit`,
-[릴리스](https://github.com/ccs21/pocket-native-w-dlc/releases/latest)에서 받기)에
-두 가지를 더합니다.
+### 꼭 알아 둘 것
+- **세이브는 앱 안에 저장됩니다. 앱을 삭제하면 세이브도 지워집니다.** 새로 빌드한 APK를
+  기존 앱 위에 설치(업데이트)하면 세이브는 유지됩니다.
+- APK는 첫 빌드 때 `Pocket Native kit\signing` 폴더에 만들어지는 **본인 키**로 서명됩니다.
+  **이 폴더를 지우거나 잃어버리지 마세요.** 없으면 다시 빌드한 APK를 기존 앱 위에 설치할 수 없어,
+  앱을 지우고(세이브도 함께 지워짐) 새로 설치해야 합니다. 백업해 두기를 권합니다.
+- APK 안에는 게임이 통째로 들어 있습니다. **본인이 가진 게임만 빌드하고, 만든 APK는 본인
+  기기에서만 쓰세요. 다른 사람에게 주거나 올리지 마세요.**
+- 4 GB가 넘는 게임은 APK로 만들 수 없습니다(APK 형식의 한계).
+- 게임 중 메뉴는 원본과 같습니다. 안드로이드에서는 화면의 Menu 버튼으로 엽니다.
 
-- **DLC:** 게임의 **DLC…** 버튼으로 DLC `.cia` 파일을 넣으면 게임이 3DS에서처럼 찾습니다.
-- **게임별 APK:** **안드로이드용 APK로 만들기**를 켜면 게임마다 `.apk` 하나가 빌드
-  폴더에 나옵니다. 이름과 아이콘은 3DS 홈 메뉴의 제목과 아이콘입니다. 폰이나 안드로이드
-  게임기(안드로이드 11 이상, arm64)에 설치하고 바로 실행하면 됩니다. 런처는 필요 없습니다.
-  듀얼 스크린 기기에서는 아래 화면이 두 번째 화면에 나옵니다.
+### 빌드 도구가 파일을 쓰는 곳
+빌드 도구는 `Pocket Native kit` 폴더 안에만 씁니다. AppData, TEMP, 레지스트리에는 아무것도
+쓰지 않습니다.
 
-알아 둘 것:
+| 폴더/파일 | 내용 | 지우는 때 |
+|---|---|---|
+| `temp` | 빌드 중 임시 파일 | 빌드가 끝날 때, 프로그램을 닫을 때, 다음 실행 때 |
+| `cache` | 내려받은 파일, 빌드 캐시 | 남겨 둠(지워도 다시 받음) |
+| `toolchain` | C 컴파일러(zig) | 남겨 둠 |
+| `signing` | 본인 서명 키 | **지우지 마세요** |
+| `kit.txt`, `names.txt` | 설정, 게임별 앱 이름 | 남겨 둠 |
+| `build` | 만든 APK(기본 위치, 바꿀 수 있음) | 직접 지우세요 |
 
-- **Precache shaders(셰이더 미리 준비):** 저사양 기기에서 쓸 거라면 켜 주세요. 첫 실행 때
-  한 번 몇 분 기다리는 대신 게임 중 끊김이 줄어듭니다.
-- 앱 이름은 빌드 전에 도구의 **App name** 칸에서 바꿀 수 있습니다. 경로와 파일 이름에
-  한글을 써도 됩니다.
-- 세이브는 앱 전용 저장소에 있습니다. **앱을 삭제하면 세이브도 지워집니다.** 새 APK를 위에
-  덮어 설치(업데이트)하면 유지됩니다.
-- APK는 첫 빌드 때 도구의 `signing` 폴더에 만들어지는 본인 키로 서명됩니다. **이 폴더를
-  지우지 마세요.** 없으면 다시 만든 APK를 기존 앱 위에 설치할 수 없습니다.
-- APK 안에는 게임이 들어 있습니다. 본인이 가진 게임만 만들고, 만든 APK는 본인 기기에서만
-  쓰세요. **다른 사람에게 배포하지 마세요.**
-- 도구는 자기 옆에 만드는 `Pocket Native kit` 폴더 안에만 씁니다: `temp`(빌드가 끝날 때와 도구를 닫을 때 비움),
-  `cache`(컴파일러, 다운로드), `toolchain`, `signing`, 설정 파일 `kit.txt`와 `names.txt`.
-  Program Files처럼 쓸 수 없는 곳이 아니라, 쓸 수 있는 폴더에 두고 실행하세요.
+폰에서는 앱 전용 저장소만 씁니다. 앱을 삭제하면 함께 지워집니다.
 
-## New in 0.6.5
+## English
 
-- **No Docker or Podman any more.** The kit builds games on your PC by
-  itself, on Windows or Linux, and on Windows on Arm laptops in my testing.
-- **Build games on your phone.** The Android app has a Build games page:
-  pick a folder with your games and it builds them right there (hardware
-  limitations may prevent your device from recompiling).
-- **Minecraft: New Nintendo 3DS Edition** has improved a lot.
-- Faster on Mali handhelds like the R36S, a few percent up to around 10 in
-  my testing, depending on the game.
+### What this fork adds
+- **DLC:** add a game's DLC `.cia` files with its **DLC…** button, and the
+  game finds them as it would on a 3DS. It works the same way for any game.
+- **One APK a game:** each game becomes an app of its own. Install it on a
+  phone or an Android handheld, tap its icon, and the game starts: no
+  launcher.
+- **Name and icon:** taken from the game's 3DS home-menu title and icon.
+  The name can be changed before building.
+- **Two-screen devices** such as the AYN Thor show the bottom screen on the
+  second display by themselves (as upstream); the Retroid Pocket Duo is
+  being tested.
+- Paths and file names in any language, Korean included.
 
-The full list is in the [release notes](https://github.com/whovian64/pocket-native/releases/latest).
+### You need
+- A Windows 10/11 or 64-bit Linux PC
+- Your own 3DS games (`.3ds`, `.cci`, `.cia`) and DLC `.cia` files
+- `aes_keys.txt` from your own console, for encrypted games and `.cia` files
+- An Android 11 or newer, 64-bit (arm64) device to install on
 
-## How it works
+### How to
+1. Get `pocket-native-kit.exe` (Windows) or `pocket-native-kit` (Linux)
+   from the [releases](https://github.com/ccs21/pocket-native-w-dlc/releases/latest).
+2. Put it in a folder you can write to and run it, not in Program Files.
+   It makes a `Pocket Native kit` folder beside itself.
+3. **Add games…**, then each game's **DLC…** for its DLC.
+4. For encrypted games, **Console keys → Choose…** your `aes_keys.txt`.
+5. Turn on **Make APKs for Android**, and change the **App name** if you like.
+6. For low-end devices, turn on **Precache shaders** too: the first start
+   takes a few minutes once, and games stutter less while you play.
+7. **Build.** The first build downloads the C compiler (zig, some tens of MB)
+   once. A game takes from minutes to tens of minutes.
+8. `<game name>.apk` appears in the build folder: copy it to the device and
+   install it (you may need to allow apps from unknown sources).
+9. The first start unpacks the game's data for a moment; later starts are
+   quick.
+
+### Good to know
+- **Saves are kept inside the app: uninstalling it deletes them.**
+  Installing a newer APK over it keeps them.
+- APKs are signed with **your own key**, made in `Pocket Native kit/signing`
+  on the first build. **Keep that folder, and back it up:** without it a
+  rebuilt APK won't install over the old one.
+- An APK holds the whole game. **Build only games you own, and keep the
+  APKs for your own devices: don't share or upload them.**
+- Games over 4 GB can't be made into an APK (a limit of the format).
+- The kit writes only in its `Pocket Native kit` folder: `temp` (emptied
+  when a build ends, when the kit closes and on its next start), `cache`,
+  `toolchain`, `signing`, `kit.txt`, `names.txt` and the `build` folder.
+  Nothing goes in AppData, TEMP or the registry.
+
+## About Pocket Native (upstream)
+
+Everything below is the original project's documentation. It still
+describes the engine, the in-game menu and the Linux handhelds, which this
+fork keeps as they are.
+
+### How it works
 
 An emulator translates a game's code while you play, and a $40 handheld
 doesn't have the power to spare for that on top of a 3DS game. Pocket
@@ -122,7 +177,7 @@ by fearkov. On top of them it adds:
 - an Android app that plays the games and can build them on the phone
 - a lot of performance work for low-powered handhelds and Android
 
-## Games
+### Games
 
 Pokémon Omega Ruby and Alpha Sapphire are the showcase and play well.
 Pokémon X and Y, Sun and Moon, Animal Crossing: New Leaf, Mario Kart 7,
@@ -134,10 +189,10 @@ run at 60 fps, we won't know till you try it.
 The [compatibility list](docs/compatibility.md) has what's known for
 each game, and the kit's window shows it next to each game you add. Tried
 one that isn't on it? Please
-[open an issue](https://github.com/whovian64/pocket-native/issues),
+[open an issue](https://github.com/ccs21/pocket-native-w-dlc/issues),
 working or not, with the game's `log.txt`.
 
-## Handhelds
+### Handhelds
 
 | Handheld | Chip | Systems | State |
 |---|---|---|---|
@@ -159,7 +214,7 @@ Screens other than the R36S's 640x480 work: the layouts follow the
 panel's shape (16:9, square, portrait, 720x480, 1024x768), and **Display >
 Rotation** turns the picture for a panel mounted sideways.
 
-## Systems
+### Systems
 
 | System | State |
 |---|---|
@@ -175,7 +230,7 @@ Rotation** turns the picture for a panel mounted sideways.
 | Android 11 or newer, 64-bit | Works on phones, the AYN Thor and the RG DS, with one screen or two. The device's motion sensors stand in for the console's, and the app can build games itself on a phone with 4 GB of memory or more (8 GB for big games) |
 | AmberELEC | Not yet |
 
-### The RG DS under ROCKNIX
+#### The RG DS under ROCKNIX
 
 The 3DS's top screen goes on the top panel and its bottom screen on the
 bottom one, which you can touch. A tap of L2 or FN + L1 swaps them.
@@ -200,7 +255,7 @@ If something comes out wrong, these go in `run.sh` next to the other
 The game's log is `log.txt` in its `data` folder: please add it to a
 report.
 
-## Controls
+### Controls
 
 | Handheld | 3DS |
 |---|---|
@@ -234,7 +289,7 @@ while you use a gamepad. **Controls > Edit touch controls** in the menu
 moves and resizes them, separately for holding the device upright and
 sideways.
 
-## The menu
+### The menu
 
 Every setting has a line of help at the bottom of the menu.
 
@@ -291,7 +346,7 @@ puts in `load/textures/<title id>/`, its PNGs and `pack.json`. It needs
 the GPU drawing, and its pictures take memory, so a big pack may be too
 much for a handheld with 1 GB.
 
-## For developers
+### For developers
 
 | Path | What's in it |
 |---|---|
@@ -323,8 +378,9 @@ profile and the advanced settings a profile can set.
 
 See [CREDITS.md](CREDITS.md). Pocket Native is under the MIT license,
 like Zakuro, see [LICENSE](LICENSE). The Pocket Native logos are not: they
-are only for my releases and forks I've approved, see the end of
-[LICENSE](LICENSE). The menu font is under the SIL
+are only for whovian's releases and forks whovian has approved, see the
+end of [LICENSE](LICENSE). This fork leaves them out and uses a logo of its
+own, drawn by `tools/make_logo.py`, under the MIT license like the code. The menu font is under the SIL
 Open Font License, see [assets/fonts/OFL.txt](assets/fonts/OFL.txt).
 Every build also puts `LICENSE`, `CREDITS.md`, `OFL.txt` and
 `THIRD_PARTY_LICENSES.txt` in `Pocket Native/pocket-native`.

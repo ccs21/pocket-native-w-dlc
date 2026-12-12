@@ -38,3 +38,10 @@ still covers everything else, so a fork can keep all of the code.
 
 Naming Pocket Native in text, for example to say a fork is based on it,
 needs no permission.
+
+---
+
+Note for the fork ccs21/pocket-native-w-dlc: this fork leaves the Pocket
+Native logos above out. The pictures now in assets/logo/ and
+scripts/android/res/mipmap-*/ are this fork's own, drawn by
+tools/make_logo.py, and are under the MIT License above like the code.

@@ -1,5 +1,14 @@
 # Start here
 
+> **이 포크에서 게임별 안드로이드 APK를 만들려면 [README의 한국어 안내](README.md#한국어-안내)를
+> 보세요.** 아래는 원본 Pocket Native의 안내입니다(리눅스 게임기용 빌드 등). 이 포크의 릴리스에는
+> 원본의 안드로이드 런처 앱(`pocket-native.apk`)이 없습니다.
+>
+> **To make one Android APK a game with this fork, see
+> [the README](README.md#english).** What follows is upstream's guide (for
+> the Linux handhelds and more). This fork's releases don't carry upstream's
+> Android launcher app (`pocket-native.apk`).
+
 Pocket Native doesn't come with games, and it doesn't play your game
 files directly. Each of your 3DS games is rebuilt into a program made for
 your device first. There are two ways to do that:
@@ -37,7 +46,7 @@ Before you start, check [which games work](docs/compatibility.md),
 
 Building on your phone instead? Skip to [step 2b](#2b-or-build-on-your-phone).
 
-Open the [latest release](https://github.com/whovian64/pocket-native/releases/latest)
+Open the [latest release](https://github.com/ccs21/pocket-native-w-dlc/releases/latest)
 and download, under Assets:
 
 - **Windows:** `pocket-native-kit.exe`
@@ -135,7 +144,7 @@ are its update and rebuild.
 ## 2b. Or build on your phone
 
 1. **Install the app.** Download `pocket-native.apk` under Assets on the
-   [latest release](https://github.com/whovian64/pocket-native/releases/latest)
+   [latest release](https://github.com/ccs21/pocket-native-w-dlc/releases/latest)
    onto the phone and open it. The first time, Android asks you to allow
    installing apps from your browser or file manager.
 2. **Open Build games** in the app. It checks the phone first, and says so
