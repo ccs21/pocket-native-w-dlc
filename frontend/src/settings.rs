@@ -356,6 +356,9 @@ pub struct Advanced {
     /// the console's second core so too, slower for most games: what runs
     /// there is mostly what the first waits for.
     pub second_core: bool,
+    /// the sound through Android's low-latency path, a tenth of a second
+    /// nearer the picture where the device plays it, mute on some phones.
+    pub low_latency_sound: bool,
 }
 
 impl Default for Advanced {
@@ -402,6 +405,7 @@ impl Default for Advanced {
             new3ds: false,
             third_core: false,
             second_core: false,
+            low_latency_sound: false,
         }
     }
 }

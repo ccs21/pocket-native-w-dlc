@@ -40,13 +40,18 @@ trait Device {
     }
 }
 
+/// the low-latency sound path wanted, from the menu: the device opens again
+/// the other way when it changes.
+pub static LOW_LATENCY: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
 pub fn play(samples: mpsc::Receiver<Vec<[i16; 2]>>) {
     std::thread::spawn(move || {
         // the device opens once the game's sound comes, after its shaders
         // are prepared: one left open and silent through minutes of that
         // came up mute on some systems
         let Ok(start) = samples.recv() else { return };
-        let Some(mut device) = open() else {
+        let mut low = LOW_LATENCY.load(std::sync::atomic::Ordering::Relaxed);
+        let Some(mut device) = open(low) else {
             for _ in samples {}
             return;
         };
@@ -77,6 +82,20 @@ pub fn play(samples: mpsc::Receiver<Vec<[i16; 2]>>) {
                 input.extend_from_slice(&more);
             }
             let behind = pacer.take(device.as_mut(), &input);
+            if LOW_LATENCY.load(std::sync::atomic::Ordering::Relaxed) != low {
+                low = !low;
+                // the old stream closed before the new one opens
+                drop(device);
+                match open(low) {
+                    Some(again) => device = again,
+                    None => {
+                        for _ in samples {}
+                        return;
+                    }
+                }
+                pacer = Pacer::new(device.target(), device.catch_up());
+                log::info!("sound reopened, low latency {low}");
+            }
             if device.failing() {
                 if let Some(again) = open_again() {
                     device = again;
@@ -150,13 +169,13 @@ impl Pacer {
 }
 
 #[cfg(not(target_os = "android"))]
-fn open() -> Option<Box<dyn Device>> {
+fn open(_low: bool) -> Option<Box<dyn Device>> {
     Alsa::open().map(|alsa| Box::new(alsa) as Box<dyn Device>)
 }
 
 #[cfg(target_os = "android")]
-fn open() -> Option<Box<dyn Device>> {
-    AAudio::open(true).map(|aaudio| Box::new(aaudio) as Box<dyn Device>)
+fn open(low: bool) -> Option<Box<dyn Device>> {
+    AAudio::open(low).map(|aaudio| Box::new(aaudio) as Box<dyn Device>)
 }
 
 /// the device opened the usual way, after the first way failed.

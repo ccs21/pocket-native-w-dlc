@@ -245,6 +245,7 @@ pub fn run(mut args: Vec<String>) {
         }
     };
     let (sound, samples) = mpsc::channel();
+    sound::LOW_LATENCY.store(advanced.low_latency_sound, std::sync::atomic::Ordering::Relaxed);
     sound::play(samples);
 
     let font = Font::load();
@@ -469,6 +470,7 @@ pub fn run(mut args: Vec<String>) {
                     apply_options(&mut system, &game, &profile, &base_drops);
                     let advanced = Advanced::of(&game, &profile);
                     (most_skipped, shown_only) = (fixed_skip.unwrap_or(advanced.frame_skip), advanced.shown_only);
+                    sound::LOW_LATENCY.store(advanced.low_latency_sound, std::sync::atomic::Ordering::Relaxed);
                     apply_power(settings.power);
                     menu_drawn = false;
                 }

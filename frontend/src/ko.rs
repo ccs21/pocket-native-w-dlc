@@ -167,6 +167,8 @@ pub(crate) const KO: &[(&str, &str)] = &[
     ("A New 3DS game's third core on a core of its own. Helps with 6 or more cores, a bit slower on 4: try both.", "세 번째 코어를 따로 돌립니다. 6코어 이상이면 도움, 4코어면 조금 느림."),
     ("3DS second core", "3DS 두 번째 코어"),
     ("A game's second core on a core of its own. About even for most games in tests, a few may gain: try it on a slow one.", "두 번째 코어를 따로 돌립니다. 대개 비슷하고 일부 게임만 빨라집니다."),
+    ("Low-latency sound", "저지연 사운드"),
+    ("Android's faster sound path, heard a little sooner. Try Off if there is no sound.", "안드로이드의 빠른 소리 경로로, 조금 더 빨리 들립니다. 소리가 안 나면 끄세요."),
     // layouts
     ("Big top", "큰 위 화면"),
     ("Swapped", "위아래 바꿈"),
