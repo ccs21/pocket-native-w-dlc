@@ -58,11 +58,11 @@ struct Saved {
 }
 
 /// whether the file is a shared font: a dump (shared_font.bin), the font
-/// itself (.bcfnt), or its system archive (.cia, .romfs).
+/// itself (.bcfnt), its system archive (.cia, .romfs), or a .zip of one.
 fn is_font(file: &Path) -> bool {
     // the font's .cia or RomFS too, the build taking the font out of it
     std::fs::read(file).is_ok_and(|data| {
-        data.starts_with(b"CFNT") || (data.len() > 0x84 && matches!(&data[0x80..0x84], b"CFNT" | b"CFNU")) || data.starts_with(&0x2020u32.to_le_bytes()) || data.starts_with(&0x28u32.to_le_bytes())
+        data.starts_with(b"CFNT") || (data.len() > 0x84 && matches!(&data[0x80..0x84], b"CFNT" | b"CFNU")) || data.starts_with(&0x2020u32.to_le_bytes()) || data.starts_with(&0x28u32.to_le_bytes()) || data.starts_with(b"PK\x03\x04")
     })
 }
 
@@ -122,7 +122,7 @@ impl Saved {
     }
 }
 
-const NOT_A_FONT: &str = "공용 폰트 파일이 아닙니다: .bcfnt, shared_font.bin, 폰트 .cia나 .romfs를 골라 주세요. / Not a shared font (.bcfnt, shared_font.bin, or the font .cia or .romfs).";
+const NOT_A_FONT: &str = "공용 폰트 파일이 아닙니다: .bcfnt, shared_font.bin, 폰트 .cia나 .romfs, 그것을 담은 .zip을 골라 주세요. / Not a shared font (.bcfnt, shared_font.bin, the font .cia or .romfs, or a .zip of one).";
 
 /// what a file dialog was opened for, and what it gave.
 enum Picked {
@@ -440,6 +440,28 @@ impl eframe::App for App {
                     }
                 });
             });
+            ui.add_space(4.0);
+            ui.horizontal(|ui| {
+                let hint = "모든 게임에 쓰는 3DS 시스템 공용 폰트입니다. 게임 줄에서 '게임 폰트'를 고른 게임은 그 폰트를 먼저 씁니다. 기본 공용 폰트에는 한글이 없어서 한국판 게임이나 한글패치 게임의 글자가 ????로 나올 수 있습니다. 한글이 든 공용 폰트(.bcfnt, shared_font.bin, 폰트 .cia나 .romfs, 또는 그것을 담은 .zip)를 고르세요. 여러 폰트가 들어 있으면 한국어 폰트를 씁니다.\nThe 3DS shared font for every game; a game given its own font on its row uses that one first. The built-in shared font has no Hangul: pick a shared_font.bin dumped from a Korean 3DS, or from Citra/Azahar's sysdata, for Korean games and patches.";
+                ui.label("시스템 폰트 선택(옵션) / System font (optional)").on_hover_text(hint);
+                let mut clear = false;
+                match &self.saved.font {
+                    Some(font) => {
+                        ui.monospace(font.display().to_string());
+                        clear = ui.add_enabled(idle, egui::Button::new("×").small()).on_hover_text("기본 폰트로 / back to the built-in one").clicked();
+                    }
+                    None => {
+                        ui.label(egui::RichText::new("기본(한글 없음) / built-in, no Hangul").weak()).on_hover_text(hint);
+                    }
+                };
+                if ui.add_enabled(idle, egui::Button::new("Choose…")).on_hover_text(hint).clicked() {
+                    self.pick(&ctx, || rfd::FileDialog::new().add_filter("shared font (.bcfnt, .bin, .cia, .romfs, .zip)", &["bcfnt", "bin", "cia", "romfs", "zip"]).pick_file().map(Picked::Font));
+                }
+                if clear {
+                    self.saved.font = None;
+                    self.saved.store(&self.kit);
+                }
+            });
             ui.add_space(6.0);
         });
 
@@ -461,27 +483,6 @@ impl eframe::App for App {
                 };
                 if ui.add_enabled(idle, egui::Button::new("Choose…")).clicked() {
                     self.pick(&ctx, || rfd::FileDialog::new().add_filter("aes_keys.txt", &["txt"]).pick_file().map(Picked::Keys));
-                }
-            });
-            ui.horizontal(|ui| {
-                let hint = "기본 공용 폰트에는 한글이 없어서 한국판 게임이나 한글패치 게임의 글자가 ????로 나올 수 있습니다. 한글이 든 공용 폰트(.bcfnt, shared_font.bin, 폰트 .cia나 .romfs)를 고르세요.\nThe built-in shared font has no Hangul: pick a shared_font.bin dumped from a Korean 3DS, or from Citra/Azahar's sysdata, for Korean games and patches.";
-                ui.label("Shared font / 공용 폰트").on_hover_text(hint);
-                let mut clear = false;
-                match &self.saved.font {
-                    Some(font) => {
-                        ui.monospace(font.display().to_string());
-                        clear = ui.add_enabled(idle, egui::Button::new("×").small()).on_hover_text("기본 폰트로 / back to the built-in one").clicked();
-                    }
-                    None => {
-                        ui.label(egui::RichText::new("기본(한글 없음) / built-in, no Hangul").weak()).on_hover_text(hint);
-                    }
-                };
-                if ui.add_enabled(idle, egui::Button::new("Choose…")).on_hover_text(hint).clicked() {
-                    self.pick(&ctx, || rfd::FileDialog::new().add_filter("shared font (.bcfnt, .bin, .cia, .romfs)", &["bcfnt", "bin", "cia", "romfs"]).pick_file().map(Picked::Font));
-                }
-                if clear {
-                    self.saved.font = None;
-                    self.saved.store(&self.kit);
                 }
             });
             ui.horizontal(|ui| {
@@ -615,7 +616,7 @@ impl eframe::App for App {
                             });
                             if let Some(id) = game.id {
                                 ui.horizontal(|ui| {
-                                    let hint = "이 게임만 다른 공용 폰트를 씁니다(예: 전용 폰트가 필요한 한글패치). 비워 두면 아래 '공용 폰트' 설정을 따릅니다.\nA shared font for this game only, as a patch made for its own font needs. Empty: the one below.";
+                                    let hint = "이 게임만 다른 공용 폰트를 씁니다(예: 전용 폰트가 필요한 한글패치). 고르면 위의 '시스템 폰트'보다 먼저 쓰고, 비워 두면 '시스템 폰트'를 따릅니다.\nA shared font for this game only, as a patch made for its own font needs, over the system font above. Empty: the system font.";
                                     let own = self.saved.fonts.get(&id).cloned();
                                     let label = if own.is_some() { "게임 폰트 ✓" } else { "게임 폰트… / Game font…" };
                                     if ui.add_enabled(!running, egui::Button::new(label).small()).on_hover_text(hint).clicked() {
@@ -643,7 +644,7 @@ impl eframe::App for App {
                 self.saved.store(&self.kit);
             }
             if let Some(id) = font_for {
-                self.pick(&ctx, move || rfd::FileDialog::new().add_filter("shared font (.bcfnt, .bin, .cia, .romfs)", &["bcfnt", "bin", "cia", "romfs"]).pick_file().map(|file| Picked::GameFont(id, file)));
+                self.pick(&ctx, move || rfd::FileDialog::new().add_filter("shared font (.bcfnt, .bin, .cia, .romfs, .zip)", &["bcfnt", "bin", "cia", "romfs", "zip"]).pick_file().map(|file| Picked::GameFont(id, file)));
             }
             if let Some(index) = played_for {
                 self.pick(&ctx, move || rfd::FileDialog::new().add_filter("shaders.txt", &["txt"]).pick_file().map(|file| Picked::Played(index, file)));

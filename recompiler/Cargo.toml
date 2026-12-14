@@ -16,7 +16,7 @@ host = ["recomp-abi/load"]
 # checking recompiled code against Zakuro's interpreter, which it fetches
 verify = ["host", "dep:zakuro-cpu"]
 # making a single game's APK on the PC, which the phone's own build has no use for
-apk = ["dep:sha2", "dep:p256", "dep:rand_core", "dep:crc32fast", "dep:flate2"]
+apk = ["dep:sha2", "dep:p256", "dep:rand_core", "dep:crc32fast"]
 default = ["apk"]
 
 [dependencies]
@@ -28,4 +28,5 @@ sha2 = { version = "0.10", optional = true }
 p256 = { version = "0.13", default-features = false, features = ["ecdsa", "pkcs8", "pem", "std"], optional = true }
 rand_core = { version = "0.6", features = ["getrandom"], optional = true }
 crc32fast = { version = "1", optional = true }
-flate2 = { version = "1", optional = true }
+# a shared font in a .zip, and an APK's files
+flate2 = "1"

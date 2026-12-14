@@ -668,39 +668,106 @@ fn shared_font(archive_header: &[u8]) -> Result<Vec<u8>, String> {
 
 /// the user's own shared font as the engine takes it, from whatever it came
 /// in: a dump (shared_font.bin), the font itself (.bcfnt), the font's system
-/// archive as a .cia installed over the console's, or that archive's RomFS.
+/// archive as a .cia installed over the console's, that archive's RomFS, or
+/// any of them in a .zip. where there are several, the Korean one.
 fn own_font(file: &Path, work: &Path, keys: Option<&decrypt::Keys>) -> Result<Vec<u8>, String> {
-    let at = |path: &Path, error: std::io::Error| format!("{}, {error}", path.display());
-    let data = std::fs::read(file).map_err(|e| at(file, e))?;
+    let data = std::fs::read(file).map_err(|e| format!("{}, {e}", file.display()))?;
+    let not_a_font = || format!("{} is not a shared font (.bcfnt, shared_font.bin, or the font's .cia, .romfs or a .zip of one)", file.display());
+    if !data.starts_with(b"PK\x03\x04") {
+        return font_in(&data, &file.to_string_lossy(), work, keys)?.map(|(font, _)| font).ok_or_else(not_a_font);
+    }
+    let mut found = None;
+    for (name, entry) in zip_files(&data).map_err(|e| format!("{}, {e}", file.display()))? {
+        if let Some((font, korean)) = font_in(&entry, &name, work, keys)? {
+            if korean {
+                return Ok(font);
+            }
+            found.get_or_insert(font);
+        }
+    }
+    found.ok_or_else(not_a_font)
+}
+
+/// whether a font's name says it is the Korean one, as cbf_ko-Hang-KR is.
+fn korean_name(name: &str) -> bool {
+    let name = name.to_ascii_lowercase();
+    name.contains("ko-hang") || name.contains("_ko") || name.contains("korea")
+}
+
+/// the shared font in one file's data as the engine takes it, and whether
+/// it is the Korean one: None where the data is no font.
+fn font_in(data: &[u8], name: &str, work: &Path, keys: Option<&decrypt::Keys>) -> Result<Option<(Vec<u8>, bool)>, String> {
     if data.starts_with(b"CFNT") {
-        return Ok(font_as_dump(data));
+        return Ok(Some((font_as_dump(data.to_vec()), korean_name(name))));
     }
     if data.len() > 0x84 && matches!(&data[0x80..0x84], b"CFNT" | b"CFNU") {
-        return Ok(data);
+        return Ok(Some((data.to_vec(), korean_name(name))));
     }
+    let unpacked;
     let romfs = if data.get(..4) == Some(&0x2020u32.to_le_bytes()[..]) {
-        // its RomFS unpacked in the work folder, then taken away
+        // the .cia written and its RomFS unpacked in the work folder, then
+        // both taken away
         let dir = work.join("font-cia");
         let _ = std::fs::remove_dir_all(&dir);
-        let unpacked = decrypt::unpack_archive(file, &dir, keys).and_then(|title| {
+        std::fs::create_dir_all(&dir).map_err(|e| format!("{}, {e}", dir.display()))?;
+        let cia = dir.join("font.cia");
+        let result = std::fs::write(&cia, data).map_err(|e| format!("{}, {e}", cia.display())).and_then(|_| {
+            let title = decrypt::unpack_archive(&cia, &dir, keys)?;
             let folder = dir.join(format!("{title:016X}"));
-            std::fs::read(folder.join("0000.romfs")).map_err(|e| at(&folder, e))
+            std::fs::read(folder.join("0000.romfs")).map_err(|e| format!("{}, {e}", folder.display()))
         });
         let _ = std::fs::remove_dir_all(&dir);
-        unpacked?
+        unpacked = result?;
+        &unpacked[..]
     } else {
         data
     };
-    let files = romfs_files(&romfs);
-    let (name, font) = files
-        .iter()
-        .find(|(name, _)| name.starts_with("cbf_") && (name.ends_with(".bcfnt") || name.ends_with(".bcfnt.lz")))
-        .ok_or_else(|| format!("{} is not a shared font (.bcfnt, shared_font.bin, or the font's .cia or .romfs)", file.display()))?;
-    let font = if name.ends_with(".lz") { lz11(font).ok_or_else(|| format!("{name} in {} is not LZ11", file.display()))? } else { font.to_vec() };
+    let files = romfs_files(romfs);
+    let fonts: Vec<&(String, &[u8])> = files.iter().filter(|(name, _)| name.starts_with("cbf_") && (name.ends_with(".bcfnt") || name.ends_with(".bcfnt.lz"))).collect();
+    // the Korean font first, of the several a system archive may hold
+    let Some((font_name, font)) = fonts.iter().find(|(name, _)| korean_name(name)).or_else(|| fonts.first()).copied() else { return Ok(None) };
+    let font = if font_name.ends_with(".lz") { lz11(font).ok_or_else(|| format!("{font_name} in {name} is not LZ11"))? } else { font.to_vec() };
     if !font.starts_with(b"CFNT") {
-        return Err(format!("{name} in {} is not a BCFNT", file.display()));
+        return Err(format!("{font_name} in {name} is not a BCFNT"));
     }
-    Ok(font_as_dump(font))
+    Ok(Some((font_as_dump(font), korean_name(font_name) || korean_name(name))))
+}
+
+/// the files in a .zip, by name, stored or deflated: what its central
+/// directory lists, folders left out.
+fn zip_files(data: &[u8]) -> Result<Vec<(String, Vec<u8>)>, String> {
+    let u16_at = |at: usize| data.get(at..at + 2).map(|b| u16::from_le_bytes([b[0], b[1]]) as usize).ok_or("a .zip cut short");
+    let u32_at = |at: usize| data.get(at..at + 4).map(|b| u32::from_le_bytes(b.try_into().unwrap()) as usize).ok_or("a .zip cut short");
+    // the end of the central directory, within the last 64 KiB and its comment
+    let end = (0..data.len().saturating_sub(21)).rev().take(0x10000 + 22).find(|&at| data[at..].starts_with(b"PK\x05\x06")).ok_or("no .zip directory")?;
+    let count = u16_at(end + 10)?;
+    let mut at = u32_at(end + 16)?;
+    let mut files = Vec::new();
+    for _ in 0..count {
+        if !data.get(at..).is_some_and(|rest| rest.starts_with(b"PK\x01\x02")) {
+            return Err("a broken .zip directory".into());
+        }
+        let (method, packed, name_len, extra_len, comment_len, local) = (u16_at(at + 10)?, u32_at(at + 20)?, u16_at(at + 28)?, u16_at(at + 30)?, u16_at(at + 32)?, u32_at(at + 42)?);
+        let name = String::from_utf8_lossy(data.get(at + 46..at + 46 + name_len).ok_or("a .zip cut short")?).into_owned();
+        at += 46 + name_len + extra_len + comment_len;
+        if name.ends_with('/') {
+            continue;
+        }
+        let start = local + 30 + u16_at(local + 26)? + u16_at(local + 28)?;
+        let packed = data.get(start..start + packed).ok_or("a .zip cut short")?;
+        let file = match method {
+            0 => packed.to_vec(),
+            8 => {
+                let mut out = Vec::new();
+                std::io::Read::read_to_end(&mut flate2::read::DeflateDecoder::new(packed), &mut out).map_err(|e| format!("{name} in the .zip, {e}"))?;
+                out
+            }
+            // another way of packing, which no font is likely to come in
+            _ => continue,
+        };
+        files.push((name, file));
+    }
+    Ok(files)
 }
 
 /// a BCFNT as the engine takes a shared font: the system's 0x80 byte header
@@ -833,6 +900,58 @@ mod tests {
         let kit = Kit { rom: none, out: none, kit: none, work: none, precache: false, keys: None, game_only: true, dlc: &[], played: None, shared_font: None, #[cfg(feature = "apk")] apk: None, fetch: Some(&fetch) };
         assert_eq!(kit.get(FONT_URL).unwrap(), b"font");
         assert_eq!(asked.lock().unwrap()[1], "https://cdn.jsdelivr.net/gh/azahar-emu/azahar@c9e1e946a0b5d30a58ae14dee83c1f203a49622d/externals/open_source_archives/include/shared_font.app.romfs.h");
+    }
+
+    /// a .zip's entries, the first deflated and the rest stored.
+    fn zip_of(entries: &[(&str, &[u8])]) -> Vec<u8> {
+        let (mut out, mut directory) = (Vec::new(), Vec::new());
+        for (index, (name, data)) in entries.iter().enumerate() {
+            let (method, packed) = if index == 0 {
+                let mut encoder = flate2::write::DeflateEncoder::new(Vec::new(), flate2::Compression::default());
+                std::io::Write::write_all(&mut encoder, data).unwrap();
+                (8u16, encoder.finish().unwrap())
+            } else {
+                (0, data.to_vec())
+            };
+            let local = out.len() as u32;
+            let sizes = [0u32, packed.len() as u32, data.len() as u32].map(u32::to_le_bytes).concat();
+            out.extend(b"PK\x03\x04");
+            out.extend([20u16, 0, method, 0, 0].map(u16::to_le_bytes).concat());
+            out.extend(&sizes);
+            out.extend([name.len() as u16, 0].map(u16::to_le_bytes).concat());
+            out.extend(name.as_bytes());
+            out.extend(&packed);
+            directory.extend(b"PK\x01\x02");
+            directory.extend([20u16, 20, 0, method, 0, 0].map(u16::to_le_bytes).concat());
+            directory.extend(&sizes);
+            directory.extend([name.len() as u16, 0, 0, 0, 0].map(u16::to_le_bytes).concat());
+            directory.extend([0u32, local].map(u32::to_le_bytes).concat());
+            directory.extend(name.as_bytes());
+        }
+        let at = out.len() as u32;
+        out.extend(&directory);
+        out.extend(b"PK\x05\x06");
+        out.extend([0u16, 0, entries.len() as u16, entries.len() as u16].map(u16::to_le_bytes).concat());
+        out.extend([directory.len() as u32, at].map(u32::to_le_bytes).concat());
+        out.extend(0u16.to_le_bytes());
+        out
+    }
+
+    /// a .zip of fonts gives its Korean one, whatever comes first, and one
+    /// of no font is refused.
+    #[test]
+    fn a_zip_gives_its_korean_font() {
+        let work = std::env::temp_dir().join(format!("pn-zip-{}", std::process::id()));
+        std::fs::create_dir_all(&work).unwrap();
+        let zip = work.join("fonts.zip");
+        std::fs::write(&zip, zip_of(&[("readme.txt", b"hello"), ("fonts/cbf_std.bcfnt", b"CFNTstandard"), ("fonts/cbf_ko-Hang-KR.bcfnt", b"CFNTkorean")])).unwrap();
+        let font = own_font(&zip, &work, None).unwrap();
+        assert_eq!(&font[0x80..], b"CFNUkorean");
+        std::fs::write(&zip, zip_of(&[("cbf_std.bcfnt", b"CFNTstandard")])).unwrap();
+        assert_eq!(&own_font(&zip, &work, None).unwrap()[0x80..], b"CFNUstandard");
+        std::fs::write(&zip, zip_of(&[("readme.txt", b"hello")])).unwrap();
+        assert!(own_font(&zip, &work, None).is_err());
+        std::fs::remove_dir_all(&work).unwrap();
     }
 
     /// a real font file, PN_FONT_TEST naming it, comes out as a dump with
