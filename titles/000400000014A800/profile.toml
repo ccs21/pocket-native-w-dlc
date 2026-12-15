@@ -1,0 +1,5 @@
+name = "Hatsune Miku: Project Mirai DX (Japan)"
+
+# a rhythm game: every frame shown, and a press looked at every frame, a
+# 30 fps cap showing the notes late and running two presses into one
+frame_cap = 60
