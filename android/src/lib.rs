@@ -283,11 +283,10 @@ fn handle(event: &InputEvent, pad: &std::sync::Mutex<Pad>, size: (i32, i32)) -> 
                         let age = Duration::from_nanos(age as u64);
                         pad.pressed_at.push((std::time::Instant::now() - age, age));
                     }
-                    pad.keys.insert(code);
+                    pad.press(code);
                 }
                 KeyAction::Up => {
-                    pad.keys.remove(&code);
-                    pad.let_go.insert(code);
+                    pad.release(code);
                 }
                 _ => {}
             }

@@ -77,6 +77,9 @@ pub struct Presses {
     most_handed: std::time::Duration,
     reached: std::time::Duration,
     most_reached: std::time::Duration,
+    /// presses of a key the game was shown held, made again after it was
+    /// let go within one frame, and given a frame of their own.
+    pub split: u32,
 }
 
 impl Presses {
@@ -94,14 +97,15 @@ impl Presses {
     pub fn report(&mut self) -> Option<String> {
         let taken = std::mem::take(self);
         let ms = |time: std::time::Duration| time.as_secs_f64() * 1000.0;
-        (taken.count > 0).then(|| {
+        (taken.count > 0 || taken.split > 0).then(|| {
             format!(
-                "{} presses: handed over by the system {:.0} ms after on average (at most {:.0}), given to the game {:.0} ms after (at most {:.0})",
+                "{} presses: handed over by the system {:.0} ms after on average (at most {:.0}), given to the game {:.0} ms after (at most {:.0}), {} made again within a frame and put a frame later",
                 taken.count,
-                ms(taken.handed) / taken.count as f64,
+                ms(taken.handed) / taken.count.max(1) as f64,
                 ms(taken.most_handed),
-                ms(taken.reached) / taken.count as f64,
-                ms(taken.most_reached)
+                ms(taken.reached) / taken.count.max(1) as f64,
+                ms(taken.most_reached),
+                taken.split
             )
         })
     }
@@ -116,6 +120,9 @@ pub struct Pad {
     /// keys let go since the frontend last looked, which it takes as held
     /// once: a phone's back gesture comes down and up at once.
     pub let_go: HashSet<u16>,
+    /// keys pressed again after they were let go, since the frontend last
+    /// looked: shown held all along, the game would miss the second press.
+    pub again: HashSet<u16>,
     /// when the keys pressed since the frontend last looked were pressed,
     /// by the device's own clock, and how long the system took to hand them
     /// over: what a press's way into the game is measured from.
@@ -157,6 +164,24 @@ pub static PAUSED: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool
 /// the pad shared, when there is one.
 pub fn shared() -> Option<Arc<Mutex<Pad>>> {
     SHARED.get().cloned()
+}
+
+impl Pad {
+    /// a key going down, noted as pressed again where it was let go since
+    /// the frontend last looked.
+    pub fn press(&mut self, code: u16) {
+        if self.let_go.contains(&code) {
+            self.again.insert(code);
+        }
+        self.keys.insert(code);
+    }
+
+    /// a key let go, still shown held once to the game: a tap comes down and
+    /// up within a frame.
+    pub fn release(&mut self, code: u16) {
+        self.keys.remove(&code);
+        self.let_go.insert(code);
+    }
 }
 
 /// the handheld's gamepad device and its name.
@@ -341,9 +366,9 @@ pub fn read_pad(path: String, name: String, pad: Arc<Mutex<Pad>>) {
                         code
                     };
                     if value == 0 {
-                        pad.keys.remove(&code);
+                        pad.release(code);
                     } else {
-                        pad.keys.insert(code);
+                        pad.press(code);
                     }
                 }
                 (3, _) if miyoo && matches!(code, 2 | 5) => {
