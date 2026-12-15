@@ -37,11 +37,10 @@ DLC도 함께 넣을 수 있습니다.
    - **Add games…**로 게임 파일을 고릅니다.
    - DLC가 있으면 그 게임 줄의 **DLC…** 버튼으로 DLC `.cia`를 넣습니다.
    - 암호화된 게임이면 **Console keys → Choose…**로 `aes_keys.txt`를 고릅니다.
-   - **Make APKs for Android(안드로이드용 APK로 만들기)**가 켜져 있는지 확인합니다.
    - 앱 이름을 바꾸고 싶으면 게임 줄의 **App name** 칸을 고칩니다. 기본값은 3DS 홈 메뉴 제목입니다.
    - **Precache shaders**는 셰이더 목록이 있는 게임에서만 효과가 있습니다. 목록이 없는 게임은
      아래 "게임 중 끊김 줄이기"대로 셰이더 기록을 만들어 쓰세요.
-5. **Build**를 누릅니다. 첫 빌드 때 컴파일러를 한 번 내려받고, 게임 하나에 수 분에서
+5. **안드로이드 빌드**를 누릅니다(리눅스 게임기용이면 **리눅스 빌드**). 첫 빌드 때 컴파일러를 한 번 내려받고, 게임 하나에 수 분에서
    수십 분이 걸립니다.
 6. 끝나면 `Pocket Native kit\build` 폴더에 `게임이름.apk`가 생깁니다.
 7. APK를 기기로 옮겨 설치합니다. "출처를 알 수 없는 앱 설치"를 허용해야 할 수 있습니다.
@@ -118,7 +117,7 @@ included) that you install on a phone or Android handheld (Android 11+,
    makes a `Pocket Native kit` folder beside itself: keep it.
 2. **Add games…**, each game's **DLC…** for its DLC, **Console keys** for
    your `aes_keys.txt` if the games are encrypted.
-3. Keep **Make APKs for Android** on. To cut stutter, play the game once,
+3. Build with **안드로이드 빌드** (Android build). To cut stutter, play the game once,
    copy the device's `Android/data/io.github.pocketnative.g…/files` folder
    to the PC, pick its `shaders.txt` with the game's **Played shaders…**
    button and build again.

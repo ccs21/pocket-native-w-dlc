@@ -228,7 +228,7 @@ impl App {
         // the kit's own programs build each game here, with its DLC and APK
         if kind == Kind::Build && self.engine == Some(Engine::Native) {
             if !self.saved.apk && !jobs::has_handheld_engine(&self.kit) {
-                self.message = Some("This kit makes APKs only: turn on Make APKs for Android. / 이 키트는 APK만 만듭니다: '안드로이드용 APK로 만들기'를 켜 주세요.".into());
+                self.message = Some("This kit makes APKs only: use the Android build. / 이 키트는 APK만 만듭니다: '안드로이드 빌드'를 눌러 주세요.".into());
                 return;
             }
             let games: Vec<GameBuild> = self
@@ -486,14 +486,6 @@ impl eframe::App for App {
                 }
             });
             ui.horizontal(|ui| {
-                let apk = egui::Checkbox::new(&mut self.saved.apk, "Make APKs for Android (one a game)");
-                let hint = "Each game becomes an APK of its own, in the build folder, to install on a phone or an Android handheld: its icon starts the game straight away. Signed with your own key, made the first time in the kit's signing folder: keep it, an APK signed with another key won't install over the game, saves and all. The APK holds your game: for your own devices only, don't share it.";
-                if ui.add_enabled(idle, apk).on_hover_text(hint).changed() {
-                    self.saved.store(&self.kit);
-                }
-                ui.label(egui::RichText::new("안드로이드용 APK로 만들기").weak());
-            });
-            ui.horizontal(|ui| {
                 let precache = egui::Checkbox::new(&mut self.saved.precache, "Precache shaders");
                 let hint = "Works out the shaders a game's 3D models need from its files, for the handheld to build the first time the game starts instead of while you play. That first start takes longer. Shaders it can't work out are built as the game needs them, as before. On a low-end device, turn this on.";
                 if ui.add_enabled(idle, precache).on_hover_text(hint).changed() {
@@ -501,20 +493,29 @@ impl eframe::App for App {
                 }
                 ui.label(egui::RichText::new("셰이더 목록이 있는 게임만 효과가 있습니다. 없는 게임은 한 번 플레이한 뒤 게임 줄의 '셰이더 기록…'으로 기록을 넣으세요.").weak());
             });
-            let game_only = egui::Checkbox::new(&mut self.saved.game_only, "Build games only");
+            let game_only = egui::Checkbox::new(&mut self.saved.game_only, "리눅스 빌드: 게임만 / Linux build: games only");
             let hint = "For a handheld or the Android app that already has Pocket Native: the build has just the games, without Pocket Native itself. Copy the \"Pocket Native\" folder it makes over the one you have; the games go in beside the ones there. An APK always has both.";
-            if ui.add_enabled(idle && !self.saved.apk, game_only).on_hover_text(hint).changed() {
+            if ui.add_enabled(idle, game_only).on_hover_text(hint).changed() {
                 self.saved.store(&self.kit);
             }
             ui.add_space(4.0);
             ui.horizontal(|ui| {
                 let selected = self.games.iter().filter(|game| game.selected).count();
                 let can = !self.running() && matches!(self.engine, Some(Engine::Running(_) | Engine::Native));
-                let build = egui::Button::new(egui::RichText::new(format!("Build {selected} game{}", if selected == 1 { "" } else { "s" })).size(18.0)).min_size(egui::vec2(160.0, 36.0));
-                if ui.add_enabled(can && selected > 0, build).clicked() {
-                    self.start(Kind::Build);
+                // which the build makes, an APK a game or the handheld's
+                // folder, chosen by the button rather than a setting
+                let android = egui::Button::new(egui::RichText::new(format!("안드로이드 빌드 ({selected})")).size(18.0)).min_size(egui::vec2(160.0, 36.0));
+                let android_hint = "Each game becomes an APK of its own, in the build folder, to install on a phone or an Android handheld: its icon starts the game straight away. Signed with your own key, made the first time in the kit's signing folder: keep it, an APK signed with another key won't install over the game, saves and all. The APK holds your game: for your own devices only, don't share it.";
+                let linux = egui::Button::new(egui::RichText::new(format!("리눅스 빌드 ({selected})")).size(18.0)).min_size(egui::vec2(160.0, 36.0));
+                let linux_hint = "The games in a Pocket Native folder for a Linux handheld (R36S, Anbernic and the like), to copy onto its card.";
+                for (button, hint, apk) in [(android, android_hint, true), (linux, linux_hint, false)] {
+                    if ui.add_enabled(can && selected > 0, button).on_hover_text(hint).clicked() {
+                        self.saved.apk = apk;
+                        self.saved.store(&self.kit);
+                        self.start(Kind::Build);
+                    }
                 }
-                if ui.add_enabled(can, egui::Button::new("Rebuild all games").min_size(egui::vec2(0.0, 36.0))).on_hover_text("Builds every game in the build folder again, with the hints your handheld wrote down").clicked() {
+                if ui.add_enabled(can, egui::Button::new("리눅스 전체 다시 빌드").min_size(egui::vec2(0.0, 36.0))).on_hover_text("Builds every game in the build folder again, with the hints your handheld wrote down").clicked() {
                     self.start(Kind::Rebuild);
                 }
                 if self.running() && ui.button("Cancel").clicked() {
@@ -557,7 +558,7 @@ impl eframe::App for App {
                 return;
             }
             let running = self.running();
-            let (apk, mut names_changed, mut dlc_for, mut played_for, mut font_for) = (self.saved.apk, false, None, None, None);
+            let (apk, mut names_changed, mut dlc_for, mut played_for, mut font_for) = (true, false, None, None, None);
             egui::ScrollArea::vertical().auto_shrink([false; 2]).show(ui, |ui| {
                 egui::Grid::new("games").num_columns(5).spacing([12.0, 6.0]).striped(true).show(ui, |ui| {
                     for (index, (game, icon)) in self.games.iter_mut().zip(&self.icons).enumerate() {

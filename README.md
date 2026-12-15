@@ -46,11 +46,11 @@ into **its own Android APK**, DLC included.
    처음 실행하면 옆에 `Pocket Native kit` 폴더가 생깁니다.
 3. **Add games…**로 게임을 넣습니다. 게임마다 있는 **DLC…** 버튼으로 DLC `.cia`를 넣습니다.
 4. 암호화된 게임이면 **Console keys → Choose…**로 `aes_keys.txt`를 고릅니다.
-5. **안드로이드용 APK로 만들기(Make APKs for Android)**를 켭니다. 필요하면 **App name**에서
-   앱 이름을 바꿉니다.
+5. 필요하면 게임 줄의 **App name**에서 앱 이름을 바꿉니다.
 6. **Precache shaders**는 셰이더 목록이 있는 게임에서만 효과가 있습니다. 아래 "게임 중 끊김
    줄이기"를 보세요.
-7. **Build**를 누릅니다. 첫 빌드 때는 C 컴파일러(zig, 수십 MB)를 한 번 내려받습니다.
+7. **안드로이드 빌드**를 누릅니다. 리눅스 게임기(R36S 등)용이면 **리눅스 빌드**를 누릅니다.
+   첫 빌드 때는 C 컴파일러(zig, 수십 MB)를 한 번 내려받습니다.
    게임 하나에 수 분에서 수십 분이 걸립니다.
 8. 빌드 폴더에 `<게임 이름>.apk`가 생깁니다. 기기로 옮겨 설치합니다. "출처를 알 수 없는 앱"
    설치를 허용해야 할 수 있습니다.
@@ -148,10 +148,11 @@ into **its own Android APK**, DLC included.
    It makes a `Pocket Native kit` folder beside itself.
 3. **Add games…**, then each game's **DLC…** for its DLC.
 4. For encrypted games, **Console keys → Choose…** your `aes_keys.txt`.
-5. Turn on **Make APKs for Android**, and change the **App name** if you like.
+5. Change a game's **App name** if you like.
 6. **Precache shaders** helps only games with a shader list: see "Less
    stutter" below.
-7. **Build.** The first build downloads the C compiler (zig, some tens of MB)
+7. **안드로이드 빌드** (Android build), or **리눅스 빌드** (Linux build) for a
+   Linux handheld. The first build downloads the C compiler (zig, some tens of MB)
    once. A game takes from minutes to tens of minutes.
 8. `<game name>.apk` appears in the build folder: copy it to the device and
    install it (you may need to allow apps from unknown sources).
