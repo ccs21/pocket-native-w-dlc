@@ -169,6 +169,8 @@ pub struct System {
     next_frame_boundary: u64,
     /// cycle count at which the DSP next finishes an audio frame.
     next_audio_frame: u64,
+    /// cycle count at which HID next takes a pad sample between frames.
+    next_pad_sample: u64,
     /// cycle count at which the scheduler is next forced to run.
     next_preempt: u64,
     /// how far the second core has run: it catches up to the first a
@@ -198,6 +200,10 @@ pub const CYCLES_PER_FRAME: u64 = kernel::thread::CPU_CLOCK_HZ / 60;
 /// cycles in one audio frame, 160 samples, each exactly 8192 cycles long
 /// (the DSP's 32728 Hz is the CPU clock divided by 8192).
 pub const CYCLES_PER_AUDIO_FRAME: u64 = 160 * 8192;
+
+/// cycles between two of HID's pad samples, 234 a second as on the console
+/// and in Citra.
+pub const CYCLES_PER_PAD_SAMPLE: u64 = kernel::thread::CPU_CLOCK_HZ / 234;
 /// samples the DSP plays each second, one every 8192 cycles.
 pub const AUDIO_SAMPLE_RATE: f64 = kernel::thread::CPU_CLOCK_HZ as f64 / 8192.0;
 
@@ -258,6 +264,7 @@ impl System {
             boot_clock,
             next_frame_boundary: CYCLES_PER_FRAME,
             next_audio_frame: CYCLES_PER_AUDIO_FRAME,
+            next_pad_sample: CYCLES_PER_PAD_SAMPLE,
             next_preempt: PREEMPT_INTERVAL,
             core1_cycles: 0,
             core2_cycles: 0,
@@ -307,6 +314,7 @@ impl System {
         // anything
         let input = self.services.hid.input;
         services::hid::update(self, input);
+        self.next_pad_sample = self.cpu.cycles + CYCLES_PER_PAD_SAMPLE;
         // run up to the boundary step() would end the frame at, and end it
         // here, once, instead of again when the next frame's first step
         // finds the boundary passed
@@ -349,6 +357,15 @@ impl System {
         if self.cpu.cycles >= self.next_audio_frame {
             self.next_audio_frame = self.cpu.cycles + CYCLES_PER_AUDIO_FRAME;
             self.audio_frame();
+        }
+        // the pad sampled between frames too, short of the next frame's own
+        // sample at its start
+        if self.cpu.cycles >= self.next_pad_sample {
+            self.next_pad_sample = self.cpu.cycles + CYCLES_PER_PAD_SAMPLE;
+            if self.next_frame_boundary.saturating_sub(self.cpu.cycles) > CYCLES_PER_PAD_SAMPLE / 2 {
+                let input = self.services.hid.input;
+                services::hid::pad_sample(self, input);
+            }
         }
 
         if self.kernel.reschedule_pending || self.kernel.current_thread.is_none() {
@@ -423,6 +440,8 @@ impl System {
             if self.services.dsp.running {
                 limit = limit.min(self.next_audio_frame);
             }
+            // nor past a pad sample, which a thread may wait on
+            limit = limit.min(self.next_pad_sample);
             match self.kernel.next_event() {
                 Some(tick) if tick > self.cpu.cycles => self.cpu.cycles = tick.min(limit),
                 _ => self.cpu.cycles = limit,
@@ -610,7 +629,7 @@ impl System {
     /// for. none when that is due already, which has the scheduler look
     /// first.
     fn recompiled_budget(&mut self, deadline: Option<u64>) -> Option<(u64, Option<u64>)> {
-        let mut limit = self.next_frame_boundary.min(self.next_audio_frame);
+        let mut limit = self.next_frame_boundary.min(self.next_audio_frame).min(self.next_pad_sample);
         let (event, others, core1, core2) = self.kernel.outlook();
         debug_assert_eq!(
             (event, others, core1, core2 && dual::active(2)),
@@ -668,7 +687,7 @@ impl System {
         if self.exited || self.broke || deadline.is_some_and(|deadline| cycles >= deadline) {
             return None;
         }
-        if cycles >= self.next_frame_boundary || cycles >= self.next_audio_frame {
+        if cycles >= self.next_frame_boundary || cycles >= self.next_audio_frame || cycles >= self.next_pad_sample {
             return None;
         }
         if self.kernel.reschedule_pending || self.kernel.current_thread.is_none() {

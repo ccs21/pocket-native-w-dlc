@@ -251,8 +251,18 @@ fn write_section_header(system: &mut System, section: u32, which: usize, index: 
     put32(system, section + 0x10, index);
 }
 
-/// appends one sample to each ring buffer and signals the pad event.
+/// appends one sample to each ring buffer and signals the pad event, once
+/// a frame: the pad's and the touch screen's, and the motion sensors'.
 pub fn update(system: &mut System, input: InputState) {
+    pad_sample(system, input);
+    motion_samples(system, input);
+}
+
+/// appends a pad and a touch screen sample and signals their events, as the
+/// console does about 234 times a second: a game that reads every sample
+/// since it last looked, a rhythm game timing presses by them, sees a press
+/// and a let go between its frames as it would there.
+pub fn pad_sample(system: &mut System, input: InputState) {
     let base = system.services.hid.shared_memory_paddr;
     if base == 0 {
         return;
@@ -318,7 +328,17 @@ pub fn update(system: &mut System, input: InputState) {
     for object in objects.iter().take(2) {
         system.kernel.signal_event(*object);
     }
+}
 
+/// appends the motion sensors' samples, once a frame, for those a title
+/// turned on, and signals their events.
+fn motion_samples(system: &mut System, input: InputState) {
+    let base = system.services.hid.shared_memory_paddr;
+    if base == 0 {
+        return;
+    }
+    let tick = system.cpu.cycles;
+    let objects = system.services.hid.event_objects.clone();
     // the sensors report the console upright and turned by the tilt, the
     // way Citra's mouse tilting turns it, and titles that turn one on wait
     // for its event
