@@ -326,7 +326,7 @@ pub fn run(mut args: Vec<String>) {
     let mut logs = 0u32;
     // ZAKURO_SLOW_FRAMES=ms logs every frame that took longer to run
     let slow: Option<f64> = std::env::var("ZAKURO_SLOW_FRAMES").ok().and_then(|ms| ms.parse().ok());
-    // a frame that held the screen still, past 50 ms, is always logged with
+    // a frame that held the screen still, two frames or more, is logged with
     // where its time went, a few a minute at most: a stall a player sees
     let (mut stalls_logged, mut stalls_since) = (0u32, Instant::now());
     let mut woke_late = Duration::ZERO;
@@ -755,7 +755,7 @@ pub fn run(mut args: Vec<String>) {
         }
 
         let took = began.elapsed() + woke_late;
-        if took > Duration::from_millis(50) && probe.is_none() {
+        if took > Duration::from_millis(33) && probe.is_none() {
             if stalls_since.elapsed() >= Duration::from_secs(60) {
                 (stalls_logged, stalls_since) = (0, Instant::now());
             }

@@ -282,6 +282,11 @@ pub fn pad_sample(system: &mut System, input: InputState) {
     let additions = buttons.bits() & !previous.bits();
     let removals = !buttons.bits() & previous.bits();
     system.services.hid.previous = buttons;
+    // with probes in a game, each press and let-go the game is given, on the
+    // probes' clock
+    if (additions | removals) != 0 && !system.config.probes.is_empty() {
+        log::info!("pad @{:.1}: down 0x{additions:X}, up 0x{removals:X}", crate::probes::clock_ms(system));
+    }
 
     let index = system.services.hid.pad_index;
     let next = (index + 1) % 8;

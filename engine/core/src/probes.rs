@@ -97,6 +97,12 @@ pub fn place(system: &mut System) {
     }
 }
 
+/// the console's clock in milliseconds, as probes and the pad's presses are
+/// logged at: a press and the note it went to set side by side.
+pub fn clock_ms(system: &System) -> f64 {
+    system.cpu.cycles as f64 * 1000.0 / crate::kernel::thread::CPU_CLOCK_HZ as f64
+}
+
 /// logs what the probe the code just reached reads.
 pub fn hit(system: &mut System) {
     // the code stopped after the svc, or the interpreter is a word on
@@ -106,7 +112,7 @@ pub fn hit(system: &mut System) {
         return;
     };
     let values: Vec<String> = probe.reads.iter().map(|read| value(system, read)).collect();
-    log::info!("probe {}: {}", probe.name, values.join(", "));
+    log::info!("probe {} @{:.1}: {}", probe.name, clock_ms(system), values.join(", "));
 }
 
 fn value(system: &mut System, read: &Read) -> String {
