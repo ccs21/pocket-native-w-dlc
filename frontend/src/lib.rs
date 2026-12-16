@@ -194,6 +194,7 @@ pub fn run(mut args: Vec<String>) {
         // ZAKURO_CLOCK=milliseconds since 1900 starts the clock there, as boot
         // takes it, so that a scripted run meets the same encounters
         clock: std::env::var("ZAKURO_CLOCK").ok().and_then(|v| v.parse().ok()),
+        probes: profile.probes.iter().filter_map(|probe| probe.probe()).collect(),
         ..Config::default()
     };
     let mut system = match loader::load(&path, config) {

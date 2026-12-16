@@ -108,6 +108,7 @@ fn run(system: &mut System, number: u32) {
         0x3A => get_resource_limit_current_values(system),
         0x3C => svc_break(system),
         0x3D => output_debug_string(system),
+        crate::probes::SVC => crate::probes::hit(system),
         // cache maintenance.
         0x54..=0x56 => {
             system.cpu.regs[0] = 0;

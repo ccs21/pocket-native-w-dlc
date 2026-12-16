@@ -7,6 +7,7 @@ pub mod hints;
 pub mod kernel;
 pub mod loader;
 pub mod memory;
+pub mod probes;
 pub mod replay;
 pub mod recompiled;
 pub mod services;
@@ -64,6 +65,9 @@ pub struct Config {
     /// the time the console's clock starts at, in milliseconds since 1900,
     /// the host's when none, a fixed one makes runs repeat exactly.
     pub clock: Option<u64>,
+    /// places in the code where values the game works out are logged, see
+    /// probes.
+    pub probes: Vec<probes::Probe>,
 }
 
 impl Default for Config {
@@ -84,6 +88,7 @@ impl Default for Config {
             software_draws: false,
             resolution: 1.0,
             clock: None,
+            probes: Vec::new(),
         }
     }
 }

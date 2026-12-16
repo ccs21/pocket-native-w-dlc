@@ -64,6 +64,7 @@ pub fn load(path: impl AsRef<std::path::Path>, mut config: Config) -> Result<Sys
 
     map_special_pages(&mut system, app_bytes, app_mem_type);
     map_code(&mut system, &title)?;
+    crate::probes::place(&mut system);
     map_stack(&mut system, exheader.stack_size);
 
     system.kernel.heap_top = HEAP_VADDR;

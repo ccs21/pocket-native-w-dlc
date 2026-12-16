@@ -92,6 +92,26 @@ impl Kit<'_> {
     }
 }
 
+/// the addresses of the probes a game's profile.toml has, the at of each
+/// [[probe]] in it, as decimal or 0x hex.
+fn probe_addresses(profile: &str) -> Vec<u32> {
+    let mut in_probe = false;
+    let mut addresses = Vec::new();
+    for line in profile.lines().map(str::trim) {
+        if line.starts_with('[') {
+            in_probe = line == "[[probe]]";
+        } else if let Some(value) = line.strip_prefix("at").map(str::trim_start).and_then(|rest| rest.strip_prefix('=')).filter(|_| in_probe) {
+            let value = value.split('#').next().unwrap_or("").trim().replace('_', "");
+            let parsed = match value.strip_prefix("0x") {
+                Some(hex) => u32::from_str_radix(hex, 16).ok(),
+                None => value.parse().ok(),
+            };
+            addresses.extend(parsed);
+        }
+    }
+    addresses
+}
+
 /// the build, saying how it goes through events as build::build does.
 pub fn run(kit: &Kit, events: &(dyn Fn(Event) + Sync)) -> Result<(), String> {
     crate::compile::check()?;
@@ -176,7 +196,8 @@ pub fn prepare(kit: &Kit, events: &(dyn Fn(Event) + Sync)) -> Result<Prepared, S
     }
     let recomp = kit.work.join("recomp").join(&id);
     let overrides = kit.kit.join("titles").join(&id).join("overrides");
-    let generated = build::generate(&game, |_| recomp.clone(), overrides.is_dir().then_some(overrides.as_path()), events)?;
+    let profile = std::fs::read_to_string(kit.kit.join("titles").join(&id).join("profile.toml")).unwrap_or_default();
+    let generated = build::generate(&game, |_| recomp.clone(), overrides.is_dir().then_some(overrides.as_path()), &probe_addresses(&profile), events)?;
     if let Some(parts) = generated.title.mii_parts() {
         std::fs::write(generated.dir.join("CFL_Res.dat"), parts).map_err(|error| format!("could not write the Mii parts, {error}"))?;
         say("the game carries the console's Mii parts, kept for Mii heads (experimental)".to_owned());
@@ -952,6 +973,13 @@ mod tests {
         std::fs::write(&zip, zip_of(&[("readme.txt", b"hello")])).unwrap();
         assert!(own_font(&zip, &work, None).is_err());
         std::fs::remove_dir_all(&work).unwrap();
+    }
+
+    /// the probes' addresses, from [[probe]] tables only.
+    #[test]
+    fn probe_addresses_come_from_probe_tables() {
+        let profile = "name = \"x\"\nat = 1\n\n[[probe]]\nat = 0x40_2338 # after the judge\nname = \"judge\"\n\n[[option]]\nat = 5\n\n[[probe]]\nat = 16\n";
+        assert_eq!(probe_addresses(profile), vec![0x402338, 16]);
     }
 
     /// a real font file, PN_FONT_TEST naming it, comes out as a dump with

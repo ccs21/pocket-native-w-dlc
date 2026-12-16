@@ -44,16 +44,37 @@ pub struct Generated {
     pub sources: Vec<String>,
 }
 
+/// the svc a probe is, as zakuro_core::probes has it: put in place of a nop,
+/// it has the engine log what the profile says to read there.
+pub const PROBE: u32 = 0xEF00_00F0;
+
 /// writes the title at rom as C in the dir pick chooses, the overrides with
 /// it.
 pub fn generate(
     rom: &Path,
     pick: impl FnOnce(&Title) -> PathBuf,
     overrides: Option<&Path>,
+    probes: &[u32],
     events: &(dyn Fn(Event) + Sync),
 ) -> Result<Generated, String> {
     let title = Title::load(rom).map_err(|error| format!("could not load {}, {error}", rom.display()))?;
     let mut programs = crate::programs(&title).map_err(|error| format!("could not read the code, {error}"))?;
+    // each probe in place of the nop at its address, as the loader puts it
+    // in the code it maps
+    if let Some((_, executable)) = programs.first_mut() {
+        for &at in probes {
+            let text = &mut executable.text;
+            let placed = text.contains(at) && at % 4 == 0 && {
+                let offset = (at - text.base) as usize;
+                let word = u32::from_le_bytes(text.bytes[offset..offset + 4].try_into().unwrap());
+                matches!(word, 0xE320_F000 | 0xE1A0_0000) && {
+                    text.bytes[offset..offset + 4].copy_from_slice(&PROBE.to_le_bytes());
+                    true
+                }
+            };
+            events(Event::Note(if placed { format!("a probe at 0x{at:08X}") } else { format!("no nop at 0x{at:08X} for a probe, left out") }));
+        }
+    }
     let dir = pick(&title);
     let files = match overrides {
         Some(path) => overrides::load(path)?,
@@ -134,7 +155,7 @@ pub fn build(rom: &Path, options: &Options, events: &(dyn Fn(Event) + Sync)) -> 
     compile::check()?;
     let stopped = || options.cancel.is_some_and(|cancel| cancel.load(Ordering::Relaxed));
     let pick = |title: &Title| options.dir.map(Path::to_owned).unwrap_or_else(|| cache_dir(title.program_id()));
-    let generated = generate(rom, pick, options.overrides, events)?;
+    let generated = generate(rom, pick, options.overrides, &[], events)?;
     if stopped() {
         return Err("stopped".to_owned());
     }

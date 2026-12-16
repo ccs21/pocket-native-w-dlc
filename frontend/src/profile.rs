@@ -18,6 +18,34 @@ pub struct Profile {
     /// rhythm game's at 60, as 30 shows its notes a frame late.
     #[serde(default)]
     pub frame_cap: Option<u32>,
+    /// places in the game's code where values it works out are logged, a
+    /// rhythm game's timing of each press, see zakuro_core::probes.
+    #[serde(default, rename = "probe")]
+    pub probes: Vec<ProbeSpec>,
+}
+
+/// a probe as the profile writes it: the address of a nop in the code, a
+/// name for the log, and what it reads, as "ms r4+0x1C" or "u8 r4+0x3D".
+#[derive(Debug, Deserialize)]
+pub struct ProbeSpec {
+    pub at: u32,
+    pub name: String,
+    #[serde(default)]
+    pub read: Vec<String>,
+}
+
+impl ProbeSpec {
+    /// the probe as the engine takes it, none where a read does not parse.
+    pub fn probe(&self) -> Option<zakuro_core::probes::Probe> {
+        let reads: Result<Vec<_>, String> = self.read.iter().map(|read| zakuro_core::probes::Read::parse(read)).collect();
+        match reads {
+            Ok(reads) => Some(zakuro_core::probes::Probe { at: self.at, name: self.name.clone(), reads }),
+            Err(error) => {
+                log::warn!("probe {} left out, {error}", self.name);
+                None
+            }
+        }
+    }
 }
 
 /// an option the menu turns on and off.
