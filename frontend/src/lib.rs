@@ -326,6 +326,10 @@ pub fn run(mut args: Vec<String>) {
     let mut logs = 0u32;
     // ZAKURO_SLOW_FRAMES=ms logs every frame that took longer to run
     let slow: Option<f64> = std::env::var("ZAKURO_SLOW_FRAMES").ok().and_then(|ms| ms.parse().ok());
+    // a frame that held the screen still, past 50 ms, is always logged with
+    // where its time went, a few a minute at most: a stall a player sees
+    let (mut stalls_logged, mut stalls_since) = (0u32, Instant::now());
+    let mut woke_late = Duration::ZERO;
     prepare_shaders(&mut system, &font, &settings, &pad);
     let hint = if probe.is_none() { hint::Hint::new(frame) } else { None };
     let mut presses = input::Presses::default();
@@ -657,7 +661,10 @@ pub fn run(mut args: Vec<String>) {
         }
         frame_number += 1;
 
-        match system.run_frame() {
+        let ran_at = Instant::now();
+        let outcome = system.run_frame();
+        let ran = ran_at.elapsed();
+        match outcome {
             FrameOutcome::Completed => {}
             outcome => {
                 log::info!("the title stopped, {outcome:?}");
@@ -678,6 +685,7 @@ pub fn run(mut args: Vec<String>) {
         if !audio.is_empty() && probe.is_none() {
             let _ = sound.send(audio);
         }
+        let mut drawn = Duration::ZERO;
 
         counted += 1;
         if counted == 300 {
@@ -741,9 +749,30 @@ pub fn run(mut args: Vec<String>) {
                 Cursor::Auto => !two_screens || cursor_moved.is_some_and(|moved| moved.elapsed() < Duration::from_secs(2)),
             };
             let pointer = areas[1].filter(|_| cursor_shown).map(|[x, y, width, height]| (x + (cursor.0 * width as f32 / 320.0) as i32, y + (cursor.1 * height as f32 / 240.0) as i32));
+            let drawing = Instant::now();
             system.present_panel(areas, pointer, overlays(&overlay, &controls_overlay), settings.smooth, interpolating);
+            drawn = drawing.elapsed();
         }
 
+        let took = began.elapsed() + woke_late;
+        if took > Duration::from_millis(50) && probe.is_none() {
+            if stalls_since.elapsed() >= Duration::from_secs(60) {
+                (stalls_logged, stalls_since) = (0, Instant::now());
+            }
+            stalls_logged += 1;
+            if stalls_logged <= 30 {
+                let ms = |time: Duration| time.as_secs_f64() * 1000.0;
+                log::info!(
+                    "a stall: frame {} held {:.0} ms, the game's code {:.0} ms, handing the screens over {:.0} ms, the rest {:.0} ms, woken {:.0} ms late from the wait before",
+                    frame_number - 1,
+                    ms(took),
+                    ms(ran),
+                    ms(drawn),
+                    ms(began.elapsed().saturating_sub(ran + drawn)),
+                    ms(woke_late)
+                );
+            }
+        }
         if let Some(limit) = slow {
             let took = began.elapsed().as_secs_f64() * 1000.0;
             if took > limit {
@@ -772,8 +801,10 @@ pub fn run(mut args: Vec<String>) {
         if let Some(hint) = &hint {
             hint.report(now - began);
         }
+        woke_late = Duration::ZERO;
         if next > now {
             std::thread::sleep(next - now);
+            woke_late = Instant::now().saturating_duration_since(next);
         } else if now - next > frame * 4 {
             // a game this far behind stays four frames behind, so the next
             // frame still skips, rather than catching up after a long stall

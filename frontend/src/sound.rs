@@ -65,6 +65,9 @@ pub fn play(samples: mpsc::Receiver<Vec<[i16; 2]>>) {
         let mut start = Some(start);
         let mut pacer = Pacer::new(device.target(), device.catch_up());
         let mut since_log = std::time::Instant::now();
+        // a gap in the game's sound or a write held up, past 50 ms, logged a
+        // few a minute: which side a stall the player hears began on
+        let (mut last_came, mut gaps_logged, mut gaps_since) = (std::time::Instant::now(), 0u32, std::time::Instant::now());
         loop {
             // half a second with nothing, the game paused or the app away,
             // and the device stops until sound comes again
@@ -88,7 +91,21 @@ pub fn play(samples: mpsc::Receiver<Vec<[i16; 2]>>) {
             for more in samples.try_iter() {
                 input.extend_from_slice(&more);
             }
+            let gap = last_came.elapsed();
+            let writing = std::time::Instant::now();
             let behind = pacer.take(device.as_mut(), &input);
+            let written = writing.elapsed();
+            last_came = std::time::Instant::now();
+            let limit = std::time::Duration::from_millis(50);
+            if (gap > limit && gap < std::time::Duration::from_millis(450)) || written > limit {
+                if gaps_since.elapsed() >= std::time::Duration::from_secs(60) {
+                    (gaps_logged, gaps_since) = (0, std::time::Instant::now());
+                }
+                gaps_logged += 1;
+                if gaps_logged <= 30 {
+                    log::info!("a sound stall: {:.0} ms with no sound from the game, {:.0} ms writing to the device, {} underruns so far", gap.as_secs_f64() * 1000.0, written.as_secs_f64() * 1000.0, device.underruns());
+                }
+            }
             if LOW_LATENCY.load(std::sync::atomic::Ordering::Relaxed) != low {
                 low = !low;
                 // the old stream closed before the new one opens
@@ -168,7 +185,7 @@ impl Pacer {
             // kept within a few hundredths of a second of the target, gently:
             // a stretch of a few percent is not heard, and a splice now and
             // then is not the steady one every 23 ms
-            let wanted = (1.0 + (self.target - self.smoothed) / self.target).clamp(0.9, 1.1);
+            let wanted = (1.0 + (self.target - self.smoothed) / self.target / 4.0).clamp(0.97, 1.03);
             self.ratio += (wanted - self.ratio) * 0.1;
             if (self.smoothed - self.target).abs() < (SEGMENT + SEEK) as f64 / 2.0 { 1.0 } else { self.ratio }
         } else {
@@ -301,11 +318,13 @@ impl Device for Alsa {
 /// how much sound AAudio keeps queued, in seconds: a phone's scheduler
 /// holds a thread up longer than a handheld's, and less ran the device dry.
 /// on the low-latency path, whose device takes the sound a few milliseconds
-/// at a time, less is queued, the sound that much nearer the picture.
+/// at a time, less is queued, the sound that much nearer the picture: held
+/// at 50 ms, a phone's stalls ran it dry hundreds of times a song, and 80 ms
+/// is where it had settled by itself without.
 #[cfg(target_os = "android")]
 const AAUDIO_TARGET: f64 = 0.1;
 #[cfg(target_os = "android")]
-const AAUDIO_LOW_TARGET: f64 = 0.05;
+const AAUDIO_LOW_TARGET: f64 = 0.08;
 
 /// the sound through AAudio at the device's own rate, which the title's is
 /// resampled to here: a stream at the title's rate would have the system
