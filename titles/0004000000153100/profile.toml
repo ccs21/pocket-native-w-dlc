@@ -4,10 +4,19 @@ name = "Hatsune Miku: Project Mirai DX"
 # 30 fps cap showing the notes late and running two presses into one
 frame_cap = 60
 
-# each press's timing against its note, in the log: past the judge at
-# 0x4043E0, the note in r4 holds the note's time less the press's at +0x1C
-# (more than 0 early, less late) and the grade the judge gave at +0x3D
+# each press's timing against its note, in the log: the note in r4 holds
+# the note's time less the press's at +0x1C (more than 0 early, less late,
+# in steps of the game's 30 Hz tick) and the grade at +0x3D: 0 cool, 1 fine,
+# 2 safe, 3 sad, 4 worst, 5 not judged yet.
+# the linked notes, past the judge at 0x4043E0, looked at every tick
 [[probe]]
 at = 0x402338
 name = "judge"
+read = ["ms r4+0x1C", "u8 r4+0x3D"]
+
+# every other note, judged in the note loop itself at 0x402708 and the grade
+# kept at 0x4027D0: the nop after it
+[[probe]]
+at = 0x4027F4
+name = "note"
 read = ["ms r4+0x1C", "u8 r4+0x3D"]
