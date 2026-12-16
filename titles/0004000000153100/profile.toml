@@ -12,11 +12,8 @@ frame_cap = 60
 # button, 2 a wrong one), the game's clock at r6+0x2000 and the presses still
 # unclaimed this tick at r6+0x2048: with the pad's presses logged on the same
 # clock, which press went to which note.
-# the linked notes, past the judge at 0x4043E0, looked at every tick
-[[probe]]
-at = 0x402338
-name = "judge"
-read = ["ms r4+0x1C", "u8 r4+0x3D", "ms r4+0x10", "u32 r4+0x14", "u32 r4+0x38", "ms r6+0x2000", "u32 r6+0x2048"]
+# the linked notes' judge at 0x4043E0 (its nop at 0x402338) is left out: it
+# logged every tick until each was judged, thirty lines a second.
 
 # every other note, judged in the note loop itself at 0x402708 and the grade
 # kept at 0x4027D0: the nop after it
