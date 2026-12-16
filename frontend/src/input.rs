@@ -1,7 +1,7 @@
 //! the handheld's buttons and sticks from evdev, and what they are to the
 //! title under the controls settings.
 
-use std::collections::{BTreeMap, HashSet};
+use std::collections::{BTreeMap, HashMap, HashSet};
 use std::io::Read;
 use std::os::fd::AsRawFd;
 use std::sync::{Arc, Mutex};
@@ -77,8 +77,8 @@ pub struct Presses {
     most_handed: std::time::Duration,
     reached: std::time::Duration,
     most_reached: std::time::Duration,
-    /// presses of a key the game was shown held, made again after it was
-    /// let go within one frame, and given a frame of their own.
+    /// keys kept down or up a frame longer than the device had them, for a
+    /// game looking every other frame to see each press and let-go.
     pub split: u32,
 }
 
@@ -99,7 +99,7 @@ impl Presses {
         let ms = |time: std::time::Duration| time.as_secs_f64() * 1000.0;
         (taken.count > 0 || taken.split > 0).then(|| {
             format!(
-                "{} presses: handed over by the system {:.0} ms after on average (at most {:.0}), given to the game {:.0} ms after (at most {:.0}), {} made again within a frame and put a frame later",
+                "{} presses: handed over by the system {:.0} ms after on average (at most {:.0}), given to the game {:.0} ms after (at most {:.0}), {} kept a frame longer for the game to see them",
                 taken.count,
                 ms(taken.handed) / taken.count.max(1) as f64,
                 ms(taken.most_handed),
@@ -108,6 +108,66 @@ impl Presses {
                 taken.split
             )
         })
+    }
+}
+
+/// the frames a key stays down or up as the game is shown it, at the least: a
+/// game that looks at its buttons every other frame, a 30 fps one, sees a
+/// tap shown for one frame only half the time, a quick double press in a
+/// rhythm game going by as one.
+pub const SHOWN_FRAMES: u32 = 2;
+
+/// each key as the game is shown it, frame by frame: a press or a let-go
+/// stays SHOWN_FRAMES frames before the next, the presses that came in the
+/// meantime waiting their turn.
+#[derive(Default)]
+pub struct Shown {
+    /// each key's state: down, the frames it has been so, the presses still
+    /// to be shown.
+    keys: HashMap<u16, (bool, u32, u32)>,
+}
+
+impl Shown {
+    /// the keys down this frame, from those held now and the presses since
+    /// the last frame, and how many of the keys were kept as they were or
+    /// put off for the game to see them.
+    pub fn next(&mut self, held: &HashSet<u16>, downs: &HashMap<u16, u32>) -> (HashSet<u16>, u32) {
+        let mut waited = 0;
+        for (&key, &count) in downs {
+            let entry = self.keys.entry(key).or_insert((false, SHOWN_FRAMES, 0));
+            // no more than two presses wait their turn
+            entry.2 = (entry.2 + count).min(2);
+        }
+        for &key in held {
+            self.keys.entry(key).or_insert((false, SHOWN_FRAMES, 0));
+        }
+        let mut down = HashSet::new();
+        self.keys.retain(|key, (is_down, frames, owed)| {
+            let held = held.contains(key);
+            // what the key would show now: while down, a press that came
+            // since shows a let-go first
+            let wanted = if *is_down { held && *owed == 0 } else { *owed > 0 || held };
+            // too soon to change, it waits
+            let kept = wanted != *is_down && *frames < SHOWN_FRAMES;
+            let now_down = if kept { *is_down } else { wanted };
+            if now_down && !*is_down {
+                *owed = owed.saturating_sub(1);
+            }
+            if kept {
+                waited += 1;
+            }
+            if now_down == *is_down {
+                *frames = frames.saturating_add(1);
+            } else {
+                (*is_down, *frames) = (now_down, 1);
+            }
+            if now_down {
+                down.insert(*key);
+            }
+            // a key up a while with nothing to come is forgotten
+            now_down || *owed > 0 || *frames < SHOWN_FRAMES
+        });
+        (down, waited)
     }
 }
 
@@ -123,6 +183,8 @@ pub struct Pad {
     /// keys pressed again after they were let go, since the frontend last
     /// looked: shown held all along, the game would miss the second press.
     pub again: HashSet<u16>,
+    /// how many times each key went down since the frontend last looked.
+    pub downs: HashMap<u16, u32>,
     /// when the keys pressed since the frontend last looked were pressed,
     /// by the device's own clock, and how long the system took to hand them
     /// over: what a press's way into the game is measured from.
@@ -172,6 +234,10 @@ impl Pad {
     pub fn press(&mut self, code: u16) {
         if self.let_go.contains(&code) {
             self.again.insert(code);
+        }
+        // a key the system repeats while it is held is no new press
+        if !self.keys.contains(&code) {
+            *self.downs.entry(code).or_default() += 1;
         }
         self.keys.insert(code);
     }
@@ -812,8 +878,42 @@ pub fn cursor_step(speed: Speed) -> f32 {
 
 #[cfg(test)]
 mod tests {
-    use super::{exit_combo, osh_pb_axis, osh_pb_button, osh_pb_pad, pad_among, set_hat_dpad, sticks_in_order, A, B, DOWN, FN, L1, L2, L3, LEFT, RIGHT, R1, R2, R3, SELECT, START, UP, X, Y};
-    use std::collections::HashSet;
+    use super::{exit_combo, osh_pb_axis, osh_pb_button, osh_pb_pad, pad_among, set_hat_dpad, sticks_in_order, Shown, A, B, DOWN, FN, L1, L2, L3, LEFT, RIGHT, R1, R2, R3, SELECT, START, UP, X, Y};
+    use std::collections::{HashMap, HashSet};
+
+    /// the key shown frame by frame for frames of (held, presses since).
+    fn shown_frames(frames: &[(bool, u32)]) -> Vec<bool> {
+        let mut shown = Shown::default();
+        frames
+            .iter()
+            .map(|&(held, downs)| {
+                let held: HashSet<u16> = if held { [A].into() } else { HashSet::new() };
+                let downs: HashMap<u16, u32> = if downs > 0 { [(A, downs)].into() } else { HashMap::new() };
+                shown.next(&held, &downs).0.contains(&A)
+            })
+            .collect()
+    }
+
+    #[test]
+    fn a_tap_within_a_frame_is_shown_two() {
+        assert_eq!(shown_frames(&[(false, 1), (false, 0), (false, 0), (false, 0)]), [true, true, false, false]);
+    }
+
+    #[test]
+    fn a_press_shows_at_once() {
+        assert_eq!(shown_frames(&[(false, 0), (true, 1), (true, 0), (true, 0), (false, 0), (false, 0)]), [false, true, true, true, false, false]);
+    }
+
+    #[test]
+    fn a_quick_second_press_waits_for_a_let_go_the_game_sees() {
+        // down, up and down again within two frames: down two, up two, down
+        assert_eq!(shown_frames(&[(false, 1), (true, 1), (true, 0), (true, 0), (true, 0)]), [true, true, false, false, true]);
+    }
+
+    #[test]
+    fn a_double_tap_in_one_frame_is_two_presses() {
+        assert_eq!(shown_frames(&[(false, 2), (false, 0), (false, 0), (false, 0), (false, 0), (false, 0), (false, 0)]), [true, true, false, false, true, true, false]);
+    }
 
     #[test]
     fn a_trimui_pad_is_found_under_spruceos() {

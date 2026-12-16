@@ -329,26 +329,17 @@ pub fn run(mut args: Vec<String>) {
     prepare_shaders(&mut system, &font, &settings, &pad);
     let hint = if probe.is_none() { hint::Hint::new(frame) } else { None };
     let mut presses = input::Presses::default();
-    // the keys the game was last shown, and those pressed again that wait a
-    // frame for the game to see them let go first
-    let (mut shown_keys, mut next_keys) = (HashSet::<u16>::new(), HashSet::<u16>::new());
+    // each key as the game is shown it, a press or a let-go kept long enough
+    // for a game looking every other frame
+    let mut shown = input::Shown::default();
     loop {
         let began = Instant::now();
         let (mut keys, mut axes, fingers, second_touch, pad_used, osh_pb, motion) = {
             let mut pad = pad.lock().unwrap();
-            let mut keys: HashSet<u16> = pad.keys.union(&pad.let_go).chain(&next_keys).copied().collect();
-            // a key pressed, let go and pressed again within a frame would
-            // look held all along: shown let go now and pressed the next
-            // frame, every press reaches the game
-            next_keys.clear();
-            for key in pad.again.drain() {
-                if shown_keys.contains(&key) {
-                    keys.remove(&key);
-                    next_keys.insert(key);
-                    presses.split += 1;
-                }
-            }
-            shown_keys.clone_from(&keys);
+            let downs = std::mem::take(&mut pad.downs);
+            pad.again.clear();
+            let (keys, waited) = shown.next(&pad.keys, &downs);
+            presses.split += waited;
             let fingers: Vec<(i32, f32, f32)> = pad.fingers.iter().chain(&pad.lifted).copied().collect();
             // each press's way in: from the button to the system handing it
             // over, and on to the frame the game is given it in

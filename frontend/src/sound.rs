@@ -35,6 +35,13 @@ trait Device {
         None
     }
     /// found unable to play here, for play to open the device another way.
+    /// whether the sound is kept close to the target, the low-latency path:
+    /// left to wander anywhere within half the target either way, it came
+    /// sooner and later against the picture through a song, every few
+    /// seconds, which a rhythm game's player hears.
+    fn steady(&self) -> bool {
+        false
+    }
     fn failing(&self) -> bool {
         false
     }
@@ -133,12 +140,15 @@ struct Pacer {
     chunk: Vec<[i16; 2]>,
     /// frames left out since the last look.
     dropped: usize,
+    /// how far behind, evened out over a few tenths of a second: a frame's
+    /// sound comes at once, and the device takes it in bursts.
+    smoothed: f64,
 }
 
 impl Pacer {
     fn new(target_seconds: f64, (over, to): (f64, f64)) -> Pacer {
         let frames = |seconds: f64| AUDIO_SAMPLE_RATE * seconds;
-        Pacer { stretch: Stretch::default(), target: frames(target_seconds), over: frames(over), to: frames(to), ratio: 1.0, applied: 1.0, chunk: Vec::new(), dropped: 0 }
+        Pacer { stretch: Stretch::default(), target: frames(target_seconds), over: frames(over), to: frames(to), ratio: 1.0, applied: 1.0, chunk: Vec::new(), dropped: 0, smoothed: frames(target_seconds) }
     }
 
     /// takes the title's newest sound to the device, and says how many of
@@ -153,13 +163,23 @@ impl Pacer {
         if behind > self.over {
             self.dropped += self.stretch.skip((behind - self.to) as usize);
         }
-        let wanted = (1.0 + (self.target - behind) / self.target).clamp(0.75, 2.5);
-        self.ratio += (wanted - self.ratio) * 0.1;
-        // within half the target either way, past what the stretcher holds
-        // back, the sound goes out as it came: every stretched segment is a
-        // splice, and a steady one every 23 ms made a game's square waves
-        // choppy
-        let ratio = if (behind - self.target).abs() < self.target / 2.0 + (SEGMENT + SEEK) as f64 { 1.0 } else { self.ratio };
+        self.smoothed += (behind - self.smoothed) * 0.05;
+        let ratio = if device.steady() {
+            // kept within a few hundredths of a second of the target, gently:
+            // a stretch of a few percent is not heard, and a splice now and
+            // then is not the steady one every 23 ms
+            let wanted = (1.0 + (self.target - self.smoothed) / self.target).clamp(0.9, 1.1);
+            self.ratio += (wanted - self.ratio) * 0.1;
+            if (self.smoothed - self.target).abs() < (SEGMENT + SEEK) as f64 / 2.0 { 1.0 } else { self.ratio }
+        } else {
+            let wanted = (1.0 + (self.target - behind) / self.target).clamp(0.75, 2.5);
+            self.ratio += (wanted - self.ratio) * 0.1;
+            // within half the target either way, past what the stretcher
+            // holds back, the sound goes out as it came: every stretched
+            // segment is a splice, and a steady one every 23 ms made a game's
+            // square waves choppy
+            if (behind - self.target).abs() < self.target / 2.0 + (SEGMENT + SEEK) as f64 { 1.0 } else { self.ratio }
+        };
         self.applied = ratio;
         self.chunk.clear();
         self.stretch.stretch(ratio, &mut self.chunk);
@@ -369,6 +389,10 @@ impl Device for AAudio {
 
     fn underruns(&self) -> i32 {
         self.stream.x_run_count()
+    }
+
+    fn steady(&self) -> bool {
+        self.low
     }
 
     fn failing(&self) -> bool {

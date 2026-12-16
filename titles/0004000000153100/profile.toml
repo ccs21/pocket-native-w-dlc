@@ -20,3 +20,10 @@ read = ["ms r4+0x1C", "u8 r4+0x3D"]
 at = 0x4027F4
 name = "note"
 read = ["ms r4+0x1C", "u8 r4+0x3D"]
+
+# a note let go by, too late for any press: graded 4 at 0x40269C, the nop
+# after it
+[[probe]]
+at = 0x4026F4
+name = "miss"
+read = ["ms r4+0x1C", "u8 r4+0x3D"]
