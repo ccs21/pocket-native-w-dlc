@@ -1001,8 +1001,28 @@ impl System {
         }
         let (jobs, receiver) = std::sync::mpsc::channel::<GpuJob>();
         let spawned = std::thread::Builder::new().name("gpu".into()).spawn(move || {
+            // a job past 25 ms is logged, a few a minute: what holds up a
+            // title that waits on the GPU
+            let (mut logged, mut since) = (0u32, std::time::Instant::now());
             for job in receiver {
+                let started = std::time::Instant::now();
+                let (making, loaded) = (zakuro_gpu::program_micros(), zakuro_gpu::loaded_programs());
                 job();
+                let took = started.elapsed();
+                if took > std::time::Duration::from_millis(25) {
+                    if since.elapsed() >= std::time::Duration::from_secs(60) {
+                        (logged, since) = (0, std::time::Instant::now());
+                    }
+                    logged += 1;
+                    if logged <= 30 {
+                        log::info!(
+                            "a slow GPU job: {:.0} ms, {:.0} ms of it making programs, {} loaded from saved copies",
+                            took.as_secs_f64() * 1000.0,
+                            (zakuro_gpu::program_micros() - making) as f64 / 1000.0,
+                            zakuro_gpu::loaded_programs() - loaded
+                        );
+                    }
+                }
             }
         });
         if let Err(error) = spawned {
@@ -1069,6 +1089,7 @@ impl System {
             let start = std::time::Instant::now();
             queue.waiter.wait(|| queue.pending.load(Ordering::SeqCst) == 0);
             GPU_WAITED.fetch_add(start.elapsed().as_micros() as u64, Ordering::Relaxed);
+            GPU_WAITED_ALL.fetch_add(start.elapsed().as_micros() as u64, Ordering::Relaxed);
         }
     }
 
@@ -1625,6 +1646,8 @@ type GpuJob = Box<dyn FnOnce() + Send>;
 
 /// microseconds the CPU's thread spent waiting on the GPU thread.
 pub static GPU_WAITED: AtomicU64 = AtomicU64::new(0);
+/// GPU_WAITED, never taken back: a frame's share of it, for a stall's log.
+pub static GPU_WAITED_ALL: AtomicU64 = AtomicU64::new(0);
 /// the part of it with no thread of the title's able to run.
 pub static GPU_IDLE_WAITED: AtomicU64 = AtomicU64::new(0);
 /// microseconds the CPU's thread waited for the last picture to go up.

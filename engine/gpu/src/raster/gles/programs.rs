@@ -51,6 +51,12 @@ pub fn compiling() -> usize {
 
 /// the programs loaded as the driver saved them rather than built, for the
 /// start's screen to say it's loading them, not building.
+/// microseconds spent making programs, built or loaded, for a slow GPU job's
+/// log.
+pub fn program_micros() -> u64 {
+    BUILD_MICROS.load(std::sync::atomic::Ordering::Relaxed)
+}
+
 pub fn loaded_programs() -> usize {
     LOADED.load(std::sync::atomic::Ordering::Relaxed)
 }

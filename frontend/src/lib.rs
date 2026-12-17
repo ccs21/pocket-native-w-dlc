@@ -662,7 +662,9 @@ pub fn run(mut args: Vec<String>) {
         frame_number += 1;
 
         let ran_at = Instant::now();
+        let gpu_waited = zakuro_core::GPU_WAITED_ALL.load(std::sync::atomic::Ordering::Relaxed);
         let outcome = system.run_frame();
+        let gpu_waited = Duration::from_micros(zakuro_core::GPU_WAITED_ALL.load(std::sync::atomic::Ordering::Relaxed) - gpu_waited);
         let ran = ran_at.elapsed();
         match outcome {
             FrameOutcome::Completed => {}
@@ -763,10 +765,11 @@ pub fn run(mut args: Vec<String>) {
             if stalls_logged <= 30 {
                 let ms = |time: Duration| time.as_secs_f64() * 1000.0;
                 log::info!(
-                    "a stall: frame {} held {:.0} ms, the game's code {:.0} ms, handing the screens over {:.0} ms, the rest {:.0} ms, woken {:.0} ms late from the wait before",
+                    "a stall: frame {} held {:.0} ms, the game's code {:.0} ms ({:.0} ms of it waiting on the GPU), handing the screens over {:.0} ms, the rest {:.0} ms, woken {:.0} ms late from the wait before",
                     frame_number - 1,
                     ms(took),
                     ms(ran),
+                    ms(gpu_waited),
                     ms(drawn),
                     ms(began.elapsed().saturating_sub(ran + drawn)),
                     ms(woke_late)
