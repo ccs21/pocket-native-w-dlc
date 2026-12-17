@@ -53,6 +53,7 @@ enum Field {
     Quit,
     Toggle(usize),
     FrameSkip,
+    SoundSync,
     Language,
     Region,
     Name,
@@ -195,7 +196,7 @@ fn sections(page: Page, profile: &Profile) -> Vec<(&'static str, Vec<Field>)> {
             ("Game", vec![Field::Resume, Field::Advanced, Field::Reset, Field::Quit]),
         ],
         Page::Advanced => vec![
-            ("Applies at once", vec![Field::Toggle(0), Field::Toggle(29), Field::Toggle(30), Field::Toggle(36), Field::Toggle(37), Field::FrameSkip]),
+            ("Applies at once", vec![Field::Toggle(0), Field::Toggle(29), Field::Toggle(30), Field::Toggle(36), Field::SoundSync, Field::Toggle(37), Field::FrameSkip]),
             ("Speed hacks - requires restart", toggles(1..=11)),
             ("Graphics - requires restart", [toggles(12..=18), vec![Field::Toggle(31)], toggles(19..=22), vec![Field::Toggle(28), Field::Toggle(33)]].concat()),
             ("CPU - requires restart", [toggles(23..=24), toggles(34..=35)].concat()),
@@ -302,6 +303,10 @@ fn label(field: Field, settings: &Settings, game: &GameSettings, profile: &Profi
             let mut advanced = Advanced::of(game, profile);
             return (name.to_owned(), values[*setting(&mut advanced) as usize].to_owned());
         }
+        Field::SoundSync => {
+            let sync = Advanced::of(game, profile).sound_sync;
+            ("Sound sync", if sync == 0 { "0 ms".into() } else { format!("{sync:+} ms") })
+        }
         Field::FrameSkip => {
             let skip = Advanced::of(game, profile).frame_skip;
             ("Frame skip", if skip == 0 { "Off".into() } else { format!("Up to {skip}") })
@@ -366,6 +371,11 @@ fn change(field: Field, by: isize, settings: &mut Settings, game: &mut GameSetti
             *setting = !*setting;
             game.advanced = Some(advanced);
         }
+        Field::SoundSync => {
+            let mut advanced = Advanced::of(game, profile);
+            advanced.sound_sync = step(&[-50, -40, -30, -20, -10, 0, 10, 20, 30, 40, 50], advanced.sound_sync, by);
+            game.advanced = Some(advanced);
+        }
         Field::FrameSkip => {
             let mut advanced = Advanced::of(game, profile);
             advanced.frame_skip = step(&[0, 1, 2, 3], advanced.frame_skip, by);
@@ -420,6 +430,7 @@ fn help(field: Field, profile: &Profile) -> &str {
         Field::Reset => "Starts the game again from the beginning.",
         Field::Quit => if cfg!(target_os = "android") { "Back to the game list." } else { "Back to EmulationStation." },
         Field::Toggle(index) => TOGGLES[index].3,
+        Field::SoundSync => "Minus plays the sound sooner, for a picture ahead of its music. Too far minus and it may cut out.",
         Field::FrameSkip => "The most pictures left out in a row while the game is behind. Off is smoother and slower.",
         Field::Language => "The console language the game is told. Games without it pick one of their own.",
         Field::Region => "The console region the game is told. A game from another region may want its own.",

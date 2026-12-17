@@ -362,6 +362,9 @@ pub struct Advanced {
     /// the panel shows the newest picture at each refresh, the game never
     /// held up by a late one: for rhythm games, see zakuro_gpu::PRESENT_NEWEST.
     pub newest_picture: bool,
+    /// milliseconds the sound is held ahead more or less than usual, -50
+    /// heard sooner, nearer the picture, +50 later.
+    pub sound_sync: i32,
 }
 
 impl Default for Advanced {
@@ -410,6 +413,7 @@ impl Default for Advanced {
             second_core: false,
             low_latency_sound: false,
             newest_picture: false,
+            sound_sync: 0,
         }
     }
 }

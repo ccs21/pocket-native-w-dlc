@@ -51,6 +51,16 @@ trait Device {
 /// the other way when it changes.
 pub static LOW_LATENCY: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
 
+/// milliseconds the sound is held ahead of the device more or less than its
+/// usual, from the menu: less is heard sooner, nearer the picture, and runs
+/// dry sooner when the game stalls.
+pub static SYNC_MS: std::sync::atomic::AtomicI32 = std::sync::atomic::AtomicI32::new(0);
+
+/// a device's target with the menu's sound sync, never under 20 ms.
+fn synced(target: f64) -> f64 {
+    (target + SYNC_MS.load(std::sync::atomic::Ordering::Relaxed) as f64 / 1000.0).max(0.02)
+}
+
 pub fn play(samples: mpsc::Receiver<Vec<[i16; 2]>>) {
     std::thread::spawn(move || {
         // the device opens once the game's sound comes, after its shaders
@@ -63,7 +73,8 @@ pub fn play(samples: mpsc::Receiver<Vec<[i16; 2]>>) {
             return;
         };
         let mut start = Some(start);
-        let mut pacer = Pacer::new(device.target(), device.catch_up());
+        let mut pacer = Pacer::new(synced(device.target()), device.catch_up());
+        let mut sync = SYNC_MS.load(std::sync::atomic::Ordering::Relaxed);
         let mut since_log = std::time::Instant::now();
         // a gap in the game's sound or a write held up, past 50 ms, logged a
         // few a minute: which side a stall the player hears began on
@@ -106,6 +117,12 @@ pub fn play(samples: mpsc::Receiver<Vec<[i16; 2]>>) {
                     log::info!("a sound stall: {:.0} ms with no sound from the game, {:.0} ms writing to the device, {} underruns so far", gap.as_secs_f64() * 1000.0, written.as_secs_f64() * 1000.0, device.underruns());
                 }
             }
+            let wanted = SYNC_MS.load(std::sync::atomic::Ordering::Relaxed);
+            if wanted != sync {
+                sync = wanted;
+                pacer.retarget(synced(device.target()));
+                log::info!("sound sync {sync:+} ms, the sound held {:.0} ms ahead", synced(device.target()) * 1000.0);
+            }
             if LOW_LATENCY.load(std::sync::atomic::Ordering::Relaxed) != low {
                 low = !low;
                 // the old stream closed before the new one opens
@@ -117,13 +134,13 @@ pub fn play(samples: mpsc::Receiver<Vec<[i16; 2]>>) {
                         return;
                     }
                 }
-                pacer = Pacer::new(device.target(), device.catch_up());
+                pacer = Pacer::new(synced(device.target()), device.catch_up());
                 log::info!("sound reopened, low latency {low}");
             }
             if device.failing() {
                 if let Some(again) = open_again() {
                     device = again;
-                    pacer = Pacer::new(device.target(), device.catch_up());
+                    pacer = Pacer::new(synced(device.target()), device.catch_up());
                 }
             }
             if since_log.elapsed() >= std::time::Duration::from_secs(10) {
@@ -166,6 +183,11 @@ impl Pacer {
     fn new(target_seconds: f64, (over, to): (f64, f64)) -> Pacer {
         let frames = |seconds: f64| AUDIO_SAMPLE_RATE * seconds;
         Pacer { stretch: Stretch::default(), target: frames(target_seconds), over: frames(over), to: frames(to), ratio: 1.0, applied: 1.0, chunk: Vec::new(), dropped: 0, smoothed: frames(target_seconds) }
+    }
+
+    /// holds the sound this far ahead from here on, eased toward.
+    fn retarget(&mut self, target_seconds: f64) {
+        self.target = AUDIO_SAMPLE_RATE * target_seconds;
     }
 
     /// takes the title's newest sound to the device, and says how many of
@@ -319,14 +341,12 @@ impl Device for Alsa {
 /// holds a thread up longer than a handheld's, and less ran the device dry.
 /// on the low-latency path, whose device takes the sound a few milliseconds
 /// at a time, less is queued, the sound that much nearer the picture: held
-/// at 50 ms, a phone's stalls ran it dry hundreds of times a song, then
-/// held at 80 ms; with the game no longer held up by a late refresh, a song
-/// of Mirai DX ran dry not once at 80 ms but was heard a little behind its
-/// picture, so 50 ms again.
+/// at 50 ms, a phone's stalls ran it dry hundreds of times a song, and 80 ms
+/// is where it had settled by itself without. the menu's sound sync moves it.
 #[cfg(target_os = "android")]
 const AAUDIO_TARGET: f64 = 0.1;
 #[cfg(target_os = "android")]
-const AAUDIO_LOW_TARGET: f64 = 0.05;
+const AAUDIO_LOW_TARGET: f64 = 0.08;
 
 /// the sound through AAudio at the device's own rate, which the title's is
 /// resampled to here: a stream at the title's rate would have the system
@@ -621,7 +641,7 @@ mod tests {
     /// in the device.
     fn run(capacity: usize, speed: f64, minutes: f64, all_at_once: bool) -> f64 {
         let mut device = Simulated { capacity, queued: 0, played: 0 };
-        let mut pacer = Pacer::new(device.target(), device.catch_up());
+        let mut pacer = Pacer::new(synced(device.target()), device.catch_up());
         let per_frame = (AUDIO_SAMPLE_RATE / 60.0) as usize;
         let tone: Vec<[i16; 2]> = (0..per_frame).map(|i| [((i as f32 * 0.07).sin() * 8000.0) as i16; 2]).collect();
         let mut channel: std::collections::VecDeque<Vec<[i16; 2]>> = Default::default();

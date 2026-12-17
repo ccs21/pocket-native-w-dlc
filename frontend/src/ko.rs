@@ -170,6 +170,8 @@ pub(crate) const KO: &[(&str, &str)] = &[
     ("Low-latency sound", "저지연 사운드"),
     ("Android's faster sound path, heard a little sooner. Try Off if there is no sound.", "안드로이드의 빠른 소리 경로로, 조금 더 빨리 들립니다. 소리가 안 나면 끄세요."),
     ("Newest picture", "최신 화면만 표시"),
+    ("Sound sync", "소리 타이밍"),
+    ("Minus plays the sound sooner, for a picture ahead of its music. Too far minus and it may cut out.", "마이너스면 소리가 더 빨리 나옵니다. 화면이 소리보다 빠를 때 쓰세요. 너무 낮추면 소리가 끊길 수 있습니다."),
     ("Shows the newest picture at each refresh, so a late one never holds up the game and its sound. For rhythm games.", "화면이 늦어도 게임과 소리가 멈추지 않게 가장 새 화면만 보입니다. 판정이 중요한 게임용."),
     // layouts
     ("Big top", "큰 위 화면"),
