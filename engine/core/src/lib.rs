@@ -1007,6 +1007,7 @@ impl System {
             for job in receiver {
                 let started = std::time::Instant::now();
                 let (making, loaded, passes) = (zakuro_gpu::program_micros(), zakuro_gpu::loaded_programs(), zakuro_gpu::pass_times());
+                let panel = zakuro_gpu::PANEL_HELD_ALL.load(Ordering::Relaxed);
                 job();
                 let took = started.elapsed();
                 if took > std::time::Duration::from_millis(25) {
@@ -1021,8 +1022,9 @@ impl System {
                         spent.sort_by(|a, b| b.0.cmp(&a.0));
                         let spent: Vec<String> = spent.iter().take(5).map(|(micros, name)| format!("{name} {} ms", micros / 1000)).collect();
                         log::info!(
-                            "a slow GPU job: {:.0} ms, {:.0} ms of it making programs, {} loaded from saved copies; in it {}",
+                            "a slow GPU job: {:.0} ms, {:.0} ms of it waiting for the screen to take a picture, {:.0} ms making programs, {} loaded from saved copies; in it {}",
                             took.as_secs_f64() * 1000.0,
+                            (zakuro_gpu::PANEL_HELD_ALL.load(Ordering::Relaxed) - panel) as f64 / 1000.0,
                             (zakuro_gpu::program_micros() - making) as f64 / 1000.0,
                             zakuro_gpu::loaded_programs() - loaded,
                             if spent.is_empty() { "nothing timed".to_owned() } else { spent.join(", ") }

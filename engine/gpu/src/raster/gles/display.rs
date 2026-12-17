@@ -267,11 +267,15 @@ pub(super) unsafe fn follow_window(egl: &Egl, wanted: *mut c_void) -> bool {
         return false;
     }
     egl.egl.SwapInterval(egl.display, 1);
+    SWAP_INTERVAL.store(1, std::sync::atomic::Ordering::Relaxed);
     egl.surface.store(surface as *mut c_void, std::sync::atomic::Ordering::Release);
     WINDOW_IN_USE.store(wanted, std::sync::atomic::Ordering::Release);
     log::info!("the screens went to a new window");
     true
 }
+
+/// the swap interval the panel's window surface has, as show last set it.
+static SWAP_INTERVAL: std::sync::atomic::AtomicI32 = std::sync::atomic::AtomicI32::new(1);
 
 /// the panel's refresh period, and how long before its refresh the last
 /// picture was handed over, in nanoseconds, 0 when not known.
@@ -1319,6 +1323,16 @@ pub(super) fn show(gl: GlRef, parts: Vec<Part>, frames: u32) -> Result<(), Strin
                 gl.bind_sampler(0, Some(linear));
                 gl.bind_texture(glow::TEXTURE_2D, Some(canvas.texture));
                 gl.draw_arrays(glow::TRIANGLES, 0, 3);
+            }
+            // showing the newest picture, a window's swap waits for no
+            // refresh: Android's compositor takes the newest picture queued
+            // at each refresh, the rest left out, nothing torn
+            if let Output::Window(_) = panel.output {
+                let interval = if crate::PRESENT_NEWEST.load(std::sync::atomic::Ordering::Relaxed) { 0 } else { 1 };
+                if SWAP_INTERVAL.swap(interval, std::sync::atomic::Ordering::Relaxed) != interval {
+                    panel.egl.egl.SwapInterval(panel.egl.display, interval);
+                    log::info!("the panel's swap {}", if interval == 0 { "waits for no refresh, the newest picture shown" } else { "waits for its refresh" });
+                }
             }
             if panel.egl.egl.SwapBuffers(panel.egl.display, panel.egl.surface()) == 0 {
                 return Err("could not swap the panel's buffers".into());

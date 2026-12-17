@@ -70,6 +70,10 @@ impl Busy {
         let present = zakuro_core::PRESENT_WAITED.swap(0, Ordering::Relaxed) as f64 / 1e6;
         let panel = zakuro_gpu::PANEL_HELD.swap(0, Ordering::Relaxed) as f64 / 1e6;
         out.push(format!("waiting on gpu {:.0}% (idle {:.0}%, present {:.0}%, gpu on panel {:.0}%)", waited / seconds * 100.0, idle / seconds * 100.0, present / seconds * 100.0, panel / seconds * 100.0));
+        let left_out = zakuro_gpu::presents_left_out();
+        if left_out > 0 {
+            out.push(format!("{left_out} pictures overtaken by newer ones"));
+        }
         if let Some((gpu, loads)) = &self.gpu {
             let (sum, count, mhz) = (gpu.0.swap(0, Ordering::Relaxed), gpu.1.swap(0, Ordering::Relaxed), gpu.2.swap(0, Ordering::Relaxed));
             if let (Some(load), Some(mhz)) = (sum.checked_div(count), mhz.checked_div(count)) {

@@ -359,6 +359,9 @@ pub struct Advanced {
     /// the sound through Android's low-latency path, a tenth of a second
     /// nearer the picture where the device plays it, mute on some phones.
     pub low_latency_sound: bool,
+    /// the panel shows the newest picture at each refresh, the game never
+    /// held up by a late one: for rhythm games, see zakuro_gpu::PRESENT_NEWEST.
+    pub newest_picture: bool,
 }
 
 impl Default for Advanced {
@@ -406,6 +409,7 @@ impl Default for Advanced {
             third_core: false,
             second_core: false,
             low_latency_sound: false,
+            newest_picture: false,
         }
     }
 }

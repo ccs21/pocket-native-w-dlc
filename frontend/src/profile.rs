@@ -18,6 +18,10 @@ pub struct Profile {
     /// rhythm game's at 60, as 30 shows its notes a frame late.
     #[serde(default)]
     pub frame_cap: Option<u32>,
+    /// the panel shows the newest picture whatever the advanced settings
+    /// say: a rhythm game's, whose game and sound a late refresh held up.
+    #[serde(default)]
+    pub newest_picture: bool,
     /// places in the game's code where values it works out are logged, a
     /// rhythm game's timing of each press, see zakuro_core::probes.
     #[serde(default, rename = "probe")]

@@ -169,6 +169,8 @@ pub(crate) const KO: &[(&str, &str)] = &[
     ("A game's second core on a core of its own. About even for most games in tests, a few may gain: try it on a slow one.", "두 번째 코어를 따로 돌립니다. 대개 비슷하고 일부 게임만 빨라집니다."),
     ("Low-latency sound", "저지연 사운드"),
     ("Android's faster sound path, heard a little sooner. Try Off if there is no sound.", "안드로이드의 빠른 소리 경로로, 조금 더 빨리 들립니다. 소리가 안 나면 끄세요."),
+    ("Newest picture", "최신 화면만 표시"),
+    ("Shows the newest picture at each refresh, so a late one never holds up the game and its sound. For rhythm games.", "화면이 늦어도 게임과 소리가 멈추지 않게 가장 새 화면만 보입니다. 판정이 중요한 게임용."),
     // layouts
     ("Big top", "큰 위 화면"),
     ("Swapped", "위아래 바꿈"),

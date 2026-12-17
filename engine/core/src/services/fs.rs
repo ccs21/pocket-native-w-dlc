@@ -1129,6 +1129,10 @@ fn open_ncch_kind(system: &mut System, kind: u32) -> Option<u32> {
 /// the time waiting for pages the system has not read yet.
 static ROM_READS: [std::sync::atomic::AtomicU64; 2] = [const { std::sync::atomic::AtomicU64::new(0) }; 2];
 
+/// microseconds spent reading the ROM image, all along, for a stalled
+/// frame's log to take the difference of.
+pub static ROM_READ_ALL: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+
 /// the size of the blocks of the ROM image ROM_BLOCKS counts in.
 pub const ROM_BLOCK: usize = 64 << 10;
 
@@ -1187,6 +1191,7 @@ fn read_file(system: &mut System, file_id: u32, offset: u64, size: u32, dest: u3
             let started = std::time::Instant::now();
             let data = slice.to_vec();
             ROM_READS[0].fetch_add(started.elapsed().as_micros() as u64, std::sync::atomic::Ordering::Relaxed);
+            ROM_READ_ALL.fetch_add(started.elapsed().as_micros() as u64, std::sync::atomic::Ordering::Relaxed);
             ROM_READS[1].fetch_add(count as u64, std::sync::atomic::Ordering::Relaxed);
             system.memory.write_bytes(dest, &data);
             count as u32

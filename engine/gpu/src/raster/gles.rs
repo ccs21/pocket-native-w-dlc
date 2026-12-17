@@ -331,6 +331,17 @@ fn drops() -> Arc<Drops> {
     drops()
 }
 
+/// the pictures handed to the panel so far, the last the newest.
+static PRESENTS_ASKED: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+
+/// pictures left out, a newer one overtaking them before they went up.
+static PRESENTS_LEFT_OUT: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+
+/// the pictures left out since the last call, a newer one overtaking them.
+pub fn presents_left_out() -> u64 {
+    PRESENTS_LEFT_OUT.swap(0, std::sync::atomic::Ordering::Relaxed)
+}
+
 /// times a stretch of GL work, always: a slow GPU job is logged with where
 /// its time went, and ZAKURO_GLES_TIMES logs it all every 60 batches.
 fn timed(index: usize) -> Option<Timed> {
@@ -4263,15 +4274,29 @@ impl Gles {
         // with two waiting for the panel already, this one waits its turn:
         // dropped, its frame would have been drawn for nothing, where held
         // up, the title falls behind and skips drawing frames instead
+        // showing the newest picture, a late refresh holds nothing up:
+        // pictures overtaken are left out, the wait only four behind
+        let newest = crate::PRESENT_NEWEST.load(std::sync::atomic::Ordering::Relaxed);
+        let most = if newest { 4 } else { 2 };
         let held = std::time::Instant::now();
-        while self.presenting.load(std::sync::atomic::Ordering::Acquire) >= 2 {
+        while self.presenting.load(std::sync::atomic::Ordering::Acquire) >= most {
             std::thread::sleep(std::time::Duration::from_micros(500));
         }
-        crate::PANEL_HELD.fetch_add(held.elapsed().as_micros() as u64, std::sync::atomic::Ordering::Relaxed);
+        let held = held.elapsed().as_micros() as u64;
+        crate::PANEL_HELD.fetch_add(held, std::sync::atomic::Ordering::Relaxed);
+        crate::PANEL_HELD_ALL.fetch_add(held, std::sync::atomic::Ordering::Relaxed);
         self.presenting.fetch_add(1, std::sync::atomic::Ordering::AcqRel);
         let presenting = self.presenting.clone();
+        let picture = PRESENTS_ASKED.fetch_add(1, std::sync::atomic::Ordering::AcqRel) + 1;
         let gl = self.gl;
         self.worker.post_now(move || {
+            // a newer picture already on its way: this one would be up for
+            // no refresh, its clears go with that one's
+            if newest && PRESENTS_ASKED.load(std::sync::atomic::Ordering::Acquire) != picture {
+                PRESENTS_LEFT_OUT.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+                presenting.fetch_sub(1, std::sync::atomic::Ordering::AcqRel);
+                return;
+            }
             // the shown screens' clears, those of pictures still being drawn
             // wait for their draws
             for part in &parts {

@@ -20,7 +20,7 @@ use registers::*;
 pub use overlay::{fitted, Overlay, OverlayMesh, OverlayTexture, OverlayVertex};
 pub use renderer::{DrawCall, Renderer, SoftwareRenderer};
 #[cfg(feature = "gles")]
-pub use raster::gles::{compiling, compiling_stand_ins, loaded_programs, pass_times, program_micros, PASS_NAMES, preparing, skip_preparing, waited_draws, layout_scale, layout_size, note_compiler_crash, panel_timing, second_window, set_drops, set_second_shows_top, set_second_stretched, set_second_window, set_stacked, set_top_crop, set_window, stacked};
+pub use raster::gles::{presents_left_out, compiling, compiling_stand_ins, loaded_programs, pass_times, program_micros, PASS_NAMES, preparing, skip_preparing, waited_draws, layout_scale, layout_size, note_compiler_crash, panel_timing, second_window, set_drops, set_second_shows_top, set_second_stretched, set_second_window, set_stacked, set_top_crop, set_window, stacked};
 
 /// how the GPU reaches guest memory.
 pub trait GpuMemory {
@@ -142,6 +142,15 @@ pub type Picture = (std::sync::Arc<Vec<u8>>, u32);
 /// a screen's picture for the panel the GPU shows the screens on itself,
 /// microseconds the GPU thread waited for the panel to take a picture.
 pub static PANEL_HELD: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+
+/// the same, all along, for a slow GPU job's log to take the difference of.
+pub static PANEL_HELD_ALL: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+
+/// the panel shows the newest picture: the swap waits for no refresh, a
+/// picture a newer one overtook before it went up is left out, and the GPU
+/// thread, so the game, waits on the panel only four pictures behind. a
+/// rhythm game's, whose game and sound a late refresh held up otherwise.
+pub static PRESENT_NEWEST: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
 
 /// the buffer the GPU drew or the screen's pixels upright as RGBA.
 pub enum PanelImage {

@@ -247,6 +247,7 @@ pub fn run(mut args: Vec<String>) {
     };
     let (sound, samples) = mpsc::channel();
     sound::LOW_LATENCY.store(advanced.low_latency_sound, std::sync::atomic::Ordering::Relaxed);
+    zakuro_gpu::PRESENT_NEWEST.store(advanced.newest_picture || profile.newest_picture, std::sync::atomic::Ordering::Relaxed);
     sound::play(samples);
 
     let font = Font::load();
@@ -482,6 +483,7 @@ pub fn run(mut args: Vec<String>) {
                     let advanced = Advanced::of(&game, &profile);
                     (most_skipped, shown_only) = (fixed_skip.unwrap_or(advanced.frame_skip), advanced.shown_only);
                     sound::LOW_LATENCY.store(advanced.low_latency_sound, std::sync::atomic::Ordering::Relaxed);
+                    zakuro_gpu::PRESENT_NEWEST.store(advanced.newest_picture || profile.newest_picture, std::sync::atomic::Ordering::Relaxed);
                     apply_power(settings.power);
                     menu_drawn = false;
                 }
@@ -663,8 +665,10 @@ pub fn run(mut args: Vec<String>) {
 
         let ran_at = Instant::now();
         let gpu_waited = zakuro_core::GPU_WAITED_ALL.load(std::sync::atomic::Ordering::Relaxed);
+        let rom_read = zakuro_core::services::fs::ROM_READ_ALL.load(std::sync::atomic::Ordering::Relaxed);
         let outcome = system.run_frame();
         let gpu_waited = Duration::from_micros(zakuro_core::GPU_WAITED_ALL.load(std::sync::atomic::Ordering::Relaxed) - gpu_waited);
+        let rom_read = Duration::from_micros(zakuro_core::services::fs::ROM_READ_ALL.load(std::sync::atomic::Ordering::Relaxed) - rom_read);
         let ran = ran_at.elapsed();
         match outcome {
             FrameOutcome::Completed => {}
@@ -765,11 +769,12 @@ pub fn run(mut args: Vec<String>) {
             if stalls_logged <= 30 {
                 let ms = |time: Duration| time.as_secs_f64() * 1000.0;
                 log::info!(
-                    "a stall: frame {} held {:.0} ms, the game's code {:.0} ms ({:.0} ms of it waiting on the GPU), handing the screens over {:.0} ms, the rest {:.0} ms, woken {:.0} ms late from the wait before",
+                    "a stall: frame {} held {:.0} ms, the game's code {:.0} ms ({:.0} ms of it waiting on the GPU, {:.0} ms reading the ROM), handing the screens over {:.0} ms, the rest {:.0} ms, woken {:.0} ms late from the wait before",
                     frame_number - 1,
                     ms(took),
                     ms(ran),
                     ms(gpu_waited),
+                    ms(rom_read),
                     ms(drawn),
                     ms(began.elapsed().saturating_sub(ran + drawn)),
                     ms(woke_late)
