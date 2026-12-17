@@ -319,12 +319,14 @@ impl Device for Alsa {
 /// holds a thread up longer than a handheld's, and less ran the device dry.
 /// on the low-latency path, whose device takes the sound a few milliseconds
 /// at a time, less is queued, the sound that much nearer the picture: held
-/// at 50 ms, a phone's stalls ran it dry hundreds of times a song, and 80 ms
-/// is where it had settled by itself without.
+/// at 50 ms, a phone's stalls ran it dry hundreds of times a song, then
+/// held at 80 ms; with the game no longer held up by a late refresh, a song
+/// of Mirai DX ran dry not once at 80 ms but was heard a little behind its
+/// picture, so 50 ms again.
 #[cfg(target_os = "android")]
 const AAUDIO_TARGET: f64 = 0.1;
 #[cfg(target_os = "android")]
-const AAUDIO_LOW_TARGET: f64 = 0.08;
+const AAUDIO_LOW_TARGET: f64 = 0.05;
 
 /// the sound through AAudio at the device's own rate, which the title's is
 /// resampled to here: a stream at the title's rate would have the system
