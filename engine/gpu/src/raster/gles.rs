@@ -331,10 +331,19 @@ fn drops() -> Arc<Drops> {
     drops()
 }
 
-/// times a stretch of GL work for ZAKURO_GLES_TIMES, nothing without it.
+/// times a stretch of GL work, always: a slow GPU job is logged with where
+/// its time went, and ZAKURO_GLES_TIMES logs it all every 60 batches.
 fn timed(index: usize) -> Option<Timed> {
-    static ON: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
-    ON.get_or_init(|| std::env::var_os("ZAKURO_GLES_TIMES").is_some()).then(|| Timed(index, std::time::Instant::now()))
+    Some(Timed(index, std::time::Instant::now()))
+}
+
+/// the names of the stretches of GL work timed, as pass_times has them.
+pub const PASS_NAMES: [&str; 23] = TIMED;
+
+/// microseconds spent in each stretch of GL work so far, for a slow GPU job's
+/// log to take the difference of.
+pub fn pass_times() -> [u64; 23] {
+    std::array::from_fn(|i| TIMES[i * 2].load(std::sync::atomic::Ordering::Relaxed))
 }
 
 static WAITS: std::sync::Mutex<Vec<(&'static str, u32)>> = std::sync::Mutex::new(Vec::new());

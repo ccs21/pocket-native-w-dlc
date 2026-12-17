@@ -1006,7 +1006,7 @@ impl System {
             let (mut logged, mut since) = (0u32, std::time::Instant::now());
             for job in receiver {
                 let started = std::time::Instant::now();
-                let (making, loaded) = (zakuro_gpu::program_micros(), zakuro_gpu::loaded_programs());
+                let (making, loaded, passes) = (zakuro_gpu::program_micros(), zakuro_gpu::loaded_programs(), zakuro_gpu::pass_times());
                 job();
                 let took = started.elapsed();
                 if took > std::time::Duration::from_millis(25) {
@@ -1015,11 +1015,17 @@ impl System {
                     }
                     logged += 1;
                     if logged <= 30 {
+                        // the stretches of GL work it spent most in
+                        let now = zakuro_gpu::pass_times();
+                        let mut spent: Vec<(u64, &str)> = (0..now.len()).map(|i| (now[i].saturating_sub(passes[i]), zakuro_gpu::PASS_NAMES[i])).filter(|&(micros, _)| micros >= 1000).collect();
+                        spent.sort_by(|a, b| b.0.cmp(&a.0));
+                        let spent: Vec<String> = spent.iter().take(5).map(|(micros, name)| format!("{name} {} ms", micros / 1000)).collect();
                         log::info!(
-                            "a slow GPU job: {:.0} ms, {:.0} ms of it making programs, {} loaded from saved copies",
+                            "a slow GPU job: {:.0} ms, {:.0} ms of it making programs, {} loaded from saved copies; in it {}",
                             took.as_secs_f64() * 1000.0,
                             (zakuro_gpu::program_micros() - making) as f64 / 1000.0,
-                            zakuro_gpu::loaded_programs() - loaded
+                            zakuro_gpu::loaded_programs() - loaded,
+                            if spent.is_empty() { "nothing timed".to_owned() } else { spent.join(", ") }
                         );
                     }
                 }
