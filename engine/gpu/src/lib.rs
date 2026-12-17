@@ -146,10 +146,12 @@ pub static PANEL_HELD: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU
 /// the same, all along, for a slow GPU job's log to take the difference of.
 pub static PANEL_HELD_ALL: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
 
-/// the panel shows the newest picture: the swap waits for no refresh, a
-/// picture a newer one overtook before it went up is left out, and the GPU
-/// thread, so the game, waits on the panel only four pictures behind. a
-/// rhythm game's, whose game and sound a late refresh held up otherwise.
+/// the panel shows the newest picture: one a newer picture overtook before
+/// it went up is left out, and the GPU thread, so the game, waits on the
+/// panel only four pictures behind. a rhythm game's, whose game and sound a
+/// late refresh held up otherwise. the swap still waits for the refresh:
+/// one that did not showed Mirai DX's pictures unevenly, a refresh now and
+/// then showing the same picture twice and the next skipping one.
 pub static PRESENT_NEWEST: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
 
 /// the buffer the GPU drew or the screen's pixels upright as RGBA.
