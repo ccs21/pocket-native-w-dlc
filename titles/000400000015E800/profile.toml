@@ -2,3 +2,7 @@ name = "PriPara: Mezameyo! Megami no Dress Design"
 
 # a rhythm game: every frame shown, a 30 fps cap showing the notes late
 frame_cap = 60
+
+# the panel shows the newest picture: a late refresh holds up neither the
+# game nor its sound, the stutter mid-song Mirai DX had
+newest_picture = true

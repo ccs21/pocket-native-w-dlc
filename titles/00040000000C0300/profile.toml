@@ -3,6 +3,10 @@ name = "Pretty Rhythm: My Deco Rainbow Wedding"
 # a rhythm game: every frame shown, a 30 fps cap showing the notes late
 frame_cap = 60
 
+# the panel shows the newest picture: a late refresh holds up neither the
+# game nor its sound, the stutter mid-song Mirai DX had
+newest_picture = true
+
 # a layer behind the picture flickered with the speed hacks on, found on a
 # Retroid Pocket Duo Lite (Adreno 610)
 [advanced]
